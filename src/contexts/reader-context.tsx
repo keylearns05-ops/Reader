@@ -51,7 +51,6 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
   const { toast } = useToast();
   const [books, setBooks] = useState<Book[]>([]);
   const [currentBookId, setCurrentBookId] = useState<string | null>(null);
-  const [isClient, setIsClient] = useState(false);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
@@ -110,43 +109,30 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
   }, [currentBook]);
 
   useEffect(() => {
-    setIsClient(true);
+    setBooks(mockBooks);
+    setCurrentBookId(mockBooks[0].id);
+
+    const loadVoices = () => {
+      const voices = window.speechSynthesis.getVoices();
+      if (voices.length > 0) {
+        setAvailableVoices(voices);
+        const defaultVoice = voices.find(v => v.lang.startsWith('en')) || voices[0];
+        setSelectedVoice(defaultVoice);
+      }
+    };
+
+    if (typeof window !== 'undefined' && window.speechSynthesis) {
+        loadVoices();
+        window.speechSynthesis.onvoiceschanged = loadVoices;
+    }
+
+    return () => {
+      if (typeof window !== 'undefined' && window.speechSynthesis) {
+        window.speechSynthesis.onvoiceschanged = null;
+        window.speechSynthesis.cancel();
+      }
+    }
   }, []);
-
-  useEffect(() => {
-    if (isClient) {
-      if(books.length === 0) { // Only load mock books if library is empty
-        setBooks(mockBooks);
-      }
-
-      const loadVoices = () => {
-        const voices = window.speechSynthesis.getVoices();
-        if (voices.length > 0) {
-          setAvailableVoices(voices);
-          const defaultVoice = voices.find(v => v.lang.startsWith('en')) || voices[0];
-          setSelectedVoice(defaultVoice);
-        }
-      };
-      
-      if (window.speechSynthesis) {
-          loadVoices();
-          window.speechSynthesis.onvoiceschanged = loadVoices;
-      }
-
-      return () => {
-        if (window.speechSynthesis) {
-          window.speechSynthesis.onvoiceschanged = null;
-          window.speechSynthesis.cancel();
-        }
-      }
-    }
-  }, [isClient, books.length]);
-
-  useEffect(() => {
-    if(isClient && books.length > 0 && !currentBookId) {
-        setCurrentBookId(books[0].id)
-    }
-  }, [isClient, books, currentBookId])
   
   const resetStateForNewBook = () => {
     if (typeof window !== 'undefined' && window.speechSynthesis) {
@@ -508,3 +494,5 @@ export function useReader() {
   }
   return context;
 }
+
+    
