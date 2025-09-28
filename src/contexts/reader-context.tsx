@@ -25,7 +25,7 @@ type ReaderContextType = {
   currentWordIndex: number;
   words: Word[];
   manualHighlights: ManualHighlight[];
-  addManualHighlight: () => void;
+  addManualHighlight: (color: string) => void;
   highlightColor: string;
   setHighlightColor: (color: string) => void;
   // AI Features
@@ -41,6 +41,7 @@ type ReaderContextType = {
   popoverOpen: boolean;
   setPopoverOpen: React.Dispatch<React.SetStateAction<boolean>>;
   popoverTarget: DOMRect | null;
+  isSingleWordSelected: boolean;
 };
 
 const ReaderContext = createContext<ReaderContextType | null>(null);
@@ -68,6 +69,7 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
 
   // Selection state
   const [selectedText, setSelectedText] = useState('');
+  const [isSingleWordSelected, setIsSingleWordSelected] = useState(false);
   const [currentSelection, setCurrentSelection] = useState<Selection | null>(null);
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [popoverTarget, setPopoverTarget] = useState<DOMRect | null>(null);
@@ -204,7 +206,7 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
     }
   }, [currentBook, isPlaying, isPaused, playbackSpeed, selectedVoice, words, toast]);
 
-  const addManualHighlight = useCallback(() => {
+  const addManualHighlight = useCallback((color: string) => {
     const readerView = document.getElementById('reader-view-content');
     if (!readerView || !currentBook || !currentSelection) return;
 
@@ -223,7 +225,7 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
         text,
         startOffset,
         endOffset,
-        color: highlightColor,
+        color: color,
     };
 
     setManualHighlights(prev => [...prev, newHighlight]);
@@ -232,10 +234,10 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
     setSelectedText('');
     setPopoverOpen(false);
     setPopoverTarget(null);
-  }, [currentBook, highlightColor, currentSelection]);
+  }, [currentBook, currentSelection]);
 
   const handleSelection = useCallback((selection: Selection | null) => {
-    if (selection) {
+    if (selection && selection.toString().trim().length > 0) {
       const text = selection.toString().trim();
       setSelectedText(text);
       setCurrentSelection(selection);
@@ -244,22 +246,18 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
       const rect = range.getBoundingClientRect();
       setPopoverTarget(rect);
       
-      // Only open popover if a single word is selected for definition
-      if (text.split(/\s+/).length === 1) {
-        setPopoverOpen(true);
-      } else {
-        // For multi-word selections, this is for highlighting
-        setPopoverOpen(false);
-        addManualHighlight();
-      }
+      setIsSingleWordSelected(text.split(/\s+/).length === 1 && !text.includes(' '));
+      setPopoverOpen(true);
+      
     } else {
       // Hide popover if selection is cleared
       setSelectedText('');
       setCurrentSelection(null);
       setPopoverOpen(false);
       setPopoverTarget(null);
+      setIsSingleWordSelected(false);
     }
-  }, [addManualHighlight]);
+  }, []);
 
   const getSummary = useCallback(async () => {
     if (!currentBook) return;
@@ -283,7 +281,7 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
     try {
       const result = await defineWord({ word: selectedText });
       setDefinition(result);
-      setPopoverOpen(false);
+      setPopoverOpen(false); // Close popover after definition
     } catch (error) {
       console.error(error);
       toast({ title: 'Definition Failed', description: `Could not find a definition for "${selectedText}".`, variant: 'destructive' });
@@ -322,6 +320,7 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
     popoverOpen,
     setPopoverOpen,
     popoverTarget,
+    isSingleWordSelected,
   };
 
   return <ReaderContext.Provider value={value}>{children}</ReaderContext.Provider>;

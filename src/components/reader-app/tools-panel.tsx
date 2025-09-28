@@ -8,7 +8,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Slider } from '@/components/ui/slider';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { Bookmark, Play, Pause, Settings, FileText, Loader2, Languages } from 'lucide-react';
+import { Bookmark, Play, Pause, Settings, FileText, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
   Tooltip,
@@ -78,7 +78,7 @@ function HighlightColorSelector() {
 
   return (
     <div className="space-y-2">
-      <Label>Highlight Color</Label>
+      <Label>Default Highlight Color</Label>
       <div className="flex gap-2">
         {HIGHLIGHT_COLORS.map(color => (
           <Button
@@ -117,7 +117,7 @@ function HighlightsList() {
 }
 
 function AITools() {
-  const { currentBook, summary, isSummarizing, getSummary, definition, isDefining, getDefinition, selectedText } = useReader();
+  const { currentBook, summary, isSummarizing, getSummary, definition } = useReader();
 
   return (
     <div className="space-y-4">
@@ -145,18 +145,6 @@ function AITools() {
             </CardContent>
           </Card>
         )}
-
-        <TooltipProvider>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button onClick={getDefinition} disabled={!selectedText || isDefining} className="w-full">
-                {isDefining ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Languages className="mr-2 h-4 w-4" />}
-                Define Selected Word
-              </Button>
-            </TooltipTrigger>
-            {!selectedText && <TooltipContent><p>Select a word to define.</p></TooltipContent>}
-          </Tooltip>
-        </TooltipProvider>
 
         {definition && (
             <Card className="bg-muted/50">
@@ -202,5 +190,3 @@ export function ToolsPanel() {
     </Card>
   );
 }
-
-    

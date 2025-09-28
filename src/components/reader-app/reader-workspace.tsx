@@ -12,6 +12,7 @@ import {
 import { Button } from '../ui/button';
 import { Languages, Loader2 } from 'lucide-react';
 
+const HIGHLIGHT_COLORS = ['yellow', 'pink', 'green', 'blue'];
 
 export function ReaderWorkspace() {
   const { 
@@ -26,6 +27,8 @@ export function ReaderWorkspace() {
     popoverTarget,
     getDefinition,
     isDefining,
+    addManualHighlight,
+    isSingleWordSelected,
   } = useReader();
 
   const handleMouseUp = (event: React.MouseEvent) => {
@@ -93,15 +96,26 @@ export function ReaderWorkspace() {
             {wordSpans}
           </div>
         </div>
-        <PopoverContent className="w-auto p-1">
-          <Button onClick={getDefinition} disabled={!selectedText || isDefining} size="sm">
-            {isDefining ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Languages className="mr-2 h-4 w-4" />}
-            Define "{selectedText}"
-          </Button>
+        <PopoverContent className="w-auto p-1 flex items-center gap-1">
+          {HIGHLIGHT_COLORS.map(color => (
+            <Button
+              key={color}
+              size="icon"
+              variant="ghost"
+              className={cn(
+                `bg-${color}-300/50 hover:bg-${color}-400/50 w-7 h-7 rounded-full`
+              )}
+              onClick={() => addManualHighlight(color)}
+            />
+          ))}
+          {isSingleWordSelected && (
+            <Button onClick={getDefinition} disabled={!selectedText || isDefining} size="sm" variant="ghost">
+              {isDefining ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Languages className="mr-2 h-4 w-4" />}
+              Define
+            </Button>
+          )}
         </PopoverContent>
       </Popover>
     </ScrollArea>
   );
 }
-
-    
