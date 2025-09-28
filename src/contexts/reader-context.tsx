@@ -115,7 +115,9 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (isClient) {
-      setBooks(mockBooks);
+      if(books.length === 0) { // Only load mock books if library is empty
+        setBooks(mockBooks);
+      }
 
       const loadVoices = () => {
         const voices = window.speechSynthesis.getVoices();
@@ -138,7 +140,7 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
         }
       }
     }
-  }, [isClient]);
+  }, [isClient, books.length]);
 
   useEffect(() => {
     if(isClient && books.length > 0 && !currentBookId) {
@@ -194,17 +196,17 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
         reader.readAsText(file);
     } else if (fileType === 'epub') {
       reader.onload = async (e) => {
-        const arrayBuffer = e.target?.result as ArrayBuffer;
+        const arrayBuffer = e.target?.result;
         if (arrayBuffer) {
           try {
-            const book = ePub(arrayBuffer);
-            await book.ready;
+            const book = ePub(arrayBuffer as ArrayBuffer);
             const metadata = await book.loaded.metadata;
             const spine = await book.loaded.spine;
             
-            const sectionPromises = spine.items.map(async (item) => {
+            const sectionPromises = spine.items.map(async (item: any) => {
                 const section = book.section(item.href);
-                const doc = await section.load();
+                await section.load(); // Ensure section is loaded
+                const doc = section.document;
                 const body = doc.querySelector('body');
                 if (body) {
                   const content: string[] = [];
@@ -218,14 +220,15 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
                 return '';
             });
 
-            const fullContent = await Promise.all(sectionPromises);
+            const fullContentArrays = await Promise.all(sectionPromises);
+            const fullContent = fullContentArrays.join('\n\n').trim();
             
             const newBook: Book = {
               id: `book-${Date.now()}`,
               title: metadata.title || file.name.replace('.epub', ''),
               author: metadata.creator || 'Unknown',
               format: 'EPUB',
-              content: fullContent.join('\n\n').trim(), // Join sections and clean up whitespace
+              content: fullContent,
             };
 
             setBooks(prev => [newBook, ...prev]);
@@ -317,9 +320,9 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
 
     const allSpans = Array.from(container.querySelectorAll('span[data-start]'));
 
-    let startCharOffset = 0;
+    let startCharOffset = -1;
     const startNode = range.startContainer;
-    let foundStart = false;
+    
     for(const span of allSpans) {
         if(span.contains(startNode)){
             const spanStart = parseInt(span.getAttribute('data-start')!, 10);
@@ -335,24 +338,26 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
             }
             
             startCharOffset = spanStart + offsetWithinSpan;
-            foundStart = true;
             break;
         }
     }
-    if (!foundStart && range.startContainer.nodeType === Node.TEXT_NODE && container.contains(range.startContainer)) {
+    
+    if (startCharOffset === -1 && range.startContainer.nodeType === Node.TEXT_NODE && container.contains(range.startContainer)) {
       // Fallback for selection starting in a text node not inside a word span (e.g. whitespace)
       const precedingSpans = allSpans.filter(s => 
           (s.compareDocumentPosition(range.startContainer) & Node.DOCUMENT_POSITION_FOLLOWING)
       );
-      const lastPrecedingSpan = precedingSpans[precedingSpans.length -1];
-      if(lastPrecedingSpan) {
+      const lastPrecedingSpan = precedingSpans[precedingSpans.length - 1];
+      if (lastPrecedingSpan) {
         startCharOffset = parseInt(lastPrecedingSpan.getAttribute('data-end')!, 10) + range.startOffset;
+      } else if (allSpans.length > 0) {
+        startCharOffset = range.startOffset;
       }
     }
 
-    let endCharOffset = 0;
+
+    let endCharOffset = -1;
     const endNode = range.endContainer;
-    let foundEnd = false;
     for(const span of allSpans) {
         if(span.contains(endNode)){
             const spanStart = parseInt(span.getAttribute('data-start')!, 10);
@@ -368,22 +373,24 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
             }
             
             endCharOffset = spanStart + offsetWithinSpan;
-            foundEnd = true;
             break;
         }
     }
-     if (!foundEnd && range.endContainer.nodeType === Node.TEXT_NODE && container.contains(range.endContainer)) {
+
+     if (endCharOffset === -1 && range.endContainer.nodeType === Node.TEXT_NODE && container.contains(range.endContainer)) {
       const precedingSpans = allSpans.filter(s => 
           (s.compareDocumentPosition(range.endContainer) & Node.DOCUMENT_POSITION_FOLLOWING)
       );
-      const lastPrecedingSpan = precedingSpans[precedingSpans.length -1];
-      if(lastPrecedingSpan) {
+      const lastPrecedingSpan = precedingSpans[precedingSpans.length - 1];
+       if (lastPrecedingSpan) {
         endCharOffset = parseInt(lastPrecedingSpan.getAttribute('data-end')!, 10) + range.endOffset;
-      }
+       } else if (allSpans.length > 0) {
+         endCharOffset = range.endOffset
+       }
     }
 
 
-    if (startCharOffset < endCharOffset) {
+    if (startCharOffset !== -1 && endCharOffset !== -1 && startCharOffset < endCharOffset) {
         const text = currentBook.content.substring(startCharOffset, endCharOffset);
         
         const newHighlight: ManualHighlight = {
