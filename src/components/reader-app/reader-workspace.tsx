@@ -4,14 +4,38 @@ import React, { useMemo } from 'react';
 import { useReader } from '@/contexts/reader-context';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { cn } from '@/lib/utils';
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover"
+import { Button } from '../ui/button';
+import { Languages, Loader2 } from 'lucide-react';
+
 
 export function ReaderWorkspace() {
-  const { currentBook, words, currentWordIndex, manualHighlights, addManualHighlight } = useReader();
+  const { 
+    currentBook, 
+    words, 
+    currentWordIndex, 
+    manualHighlights, 
+    handleSelection,
+    selectedText,
+    popoverOpen,
+    setPopoverOpen,
+    popoverTarget,
+    getDefinition,
+    isDefining,
+  } = useReader();
 
-  const handleMouseUp = () => {
+  const handleMouseUp = (event: React.MouseEvent) => {
     const selection = window.getSelection();
-    if (selection && selection.toString().length > 0) {
-      addManualHighlight(selection);
+    if (selection && selection.toString().trim().length > 0) {
+      handleSelection(selection);
+    } else {
+      if (popoverOpen) {
+        handleSelection(null);
+      }
     }
   };
 
@@ -49,13 +73,35 @@ export function ReaderWorkspace() {
 
   return (
     <ScrollArea className="flex-1">
-      <div className="p-8 lg:p-12" onMouseUp={handleMouseUp}>
-        <h2 className="text-3xl font-bold font-headline mb-2">{currentBook.title}</h2>
-        <p className="text-lg text-muted-foreground mb-8">{currentBook.author}</p>
-        <div id="reader-view-content" className="text-lg leading-relaxed selection:bg-primary/50" style={{ whiteSpace: 'pre-wrap' }}>
-          {wordSpans}
+      <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
+        <PopoverTrigger asChild>
+          <div 
+            id="popover-anchor" 
+            style={{
+              position: 'absolute',
+              top: popoverTarget?.top,
+              left: popoverTarget?.left,
+              width: popoverTarget?.width,
+              height: popoverTarget?.height,
+            }}
+          />
+        </PopoverTrigger>
+        <div className="p-8 lg:p-12" onMouseUp={handleMouseUp}>
+          <h2 className="text-3xl font-bold font-headline mb-2">{currentBook.title}</h2>
+          <p className="text-lg text-muted-foreground mb-8">{currentBook.author}</p>
+          <div id="reader-view-content" className="text-lg leading-relaxed selection:bg-primary/50" style={{ whiteSpace: 'pre-wrap' }}>
+            {wordSpans}
+          </div>
         </div>
-      </div>
+        <PopoverContent className="w-auto p-1">
+          <Button onClick={getDefinition} disabled={!selectedText || isDefining} size="sm">
+            {isDefining ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Languages className="mr-2 h-4 w-4" />}
+            Define "{selectedText}"
+          </Button>
+        </PopoverContent>
+      </Popover>
     </ScrollArea>
   );
 }
+
+    

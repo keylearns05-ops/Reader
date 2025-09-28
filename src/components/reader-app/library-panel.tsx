@@ -5,9 +5,24 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { BookOpen, FileUp } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import React, { useRef } from 'react';
 
 export function LibraryPanel() {
-  const { books, currentBook, selectBook } = useReader();
+  const { books, currentBook, selectBook, importBook } = useReader();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleFileImportClick = () => {
+    fileInputRef.current?.click();
+  };
+
+  const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (file) {
+      importBook(file);
+    }
+    // Reset file input to allow importing the same file again
+    event.target.value = '';
+  };
 
   return (
     <Card className="flex flex-col h-full rounded-none border-0 border-r overflow-hidden">
@@ -44,10 +59,22 @@ export function LibraryPanel() {
         </div>
       </CardContent>
       <div className="p-4 border-t flex-shrink-0">
-        <Button className="w-full bg-primary hover:bg-primary/90 text-primary-foreground">
+        <input
+          type="file"
+          ref={fileInputRef}
+          onChange={handleFileChange}
+          className="hidden"
+          accept=".txt"
+        />
+        <Button 
+          className="w-full bg-primary hover:bg-primary/90 text-primary-foreground"
+          onClick={handleFileImportClick}
+        >
           <FileUp className="mr-2 h-4 w-4" /> Import File
         </Button>
       </div>
     </Card>
   );
 }
+
+    

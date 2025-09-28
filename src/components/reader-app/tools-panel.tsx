@@ -2,14 +2,20 @@
 
 import React from 'react';
 import { useReader } from '@/contexts/reader-context';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Slider } from '@/components/ui/slider';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { Bookmark, Play, Pause, Settings } from 'lucide-react';
+import { Bookmark, Play, Pause, Settings, FileText, Loader2, Languages } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 
 const HIGHLIGHT_COLORS = ['yellow', 'pink', 'green', 'blue'];
 
@@ -98,7 +104,7 @@ function HighlightsList() {
     }
 
     return (
-        <ScrollArea className="h-64">
+        <ScrollArea className="h-48">
             <div className="space-y-3">
                 {manualHighlights.map(hl => (
                     <div key={hl.id} className={cn("p-3 rounded-md border text-sm", `bg-${hl.color}-100 border-${hl.color}-200`)}>
@@ -109,6 +115,63 @@ function HighlightsList() {
         </ScrollArea>
     )
 }
+
+function AITools() {
+  const { currentBook, summary, isSummarizing, getSummary, definition, isDefining, getDefinition, selectedText } = useReader();
+
+  return (
+    <div className="space-y-4">
+        <h3 className="flex items-center gap-2 font-semibold">
+          AI Tools
+        </h3>
+        <TooltipProvider>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button onClick={getSummary} disabled={!currentBook || isSummarizing} className="w-full">
+                {isSummarizing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <FileText className="mr-2 h-4 w-4" />}
+                Summarize Book
+              </Button>
+            </TooltipTrigger>
+            {!currentBook && <TooltipContent><p>Select a book to summarize.</p></TooltipContent>}
+          </Tooltip>
+        </TooltipProvider>
+        {summary && (
+          <Card className="bg-muted/50">
+            <CardHeader>
+              <CardTitle className="text-base">Summary</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-sm">{summary}</p>
+            </CardContent>
+          </Card>
+        )}
+
+        <TooltipProvider>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button onClick={getDefinition} disabled={!selectedText || isDefining} className="w-full">
+                {isDefining ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Languages className="mr-2 h-4 w-4" />}
+                Define Selected Word
+              </Button>
+            </TooltipTrigger>
+            {!selectedText && <TooltipContent><p>Select a word to define.</p></TooltipContent>}
+          </Tooltip>
+        </TooltipProvider>
+
+        {definition && (
+            <Card className="bg-muted/50">
+              <CardHeader>
+                <CardTitle className="text-base">Definition: <span className="font-normal italic">{definition.word}</span></CardTitle>
+              </CardHeader>
+              <CardContent>
+                <p className="text-sm">{definition.definition}</p>
+              </CardContent>
+            </Card>
+        )}
+    </div>
+  );
+}
+
 
 export function ToolsPanel() {
   return (
@@ -123,6 +186,10 @@ export function ToolsPanel() {
         <TTSControls />
         
         <div className="space-y-4 pt-4 border-t">
+          <AITools />
+        </div>
+
+        <div className="space-y-4 pt-4 border-t">
           <h3 className="flex items-center gap-2 font-semibold">
             <Bookmark className="h-5 w-5" />
             My Highlights
@@ -135,3 +202,5 @@ export function ToolsPanel() {
     </Card>
   );
 }
+
+    

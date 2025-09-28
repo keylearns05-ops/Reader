@@ -1,19 +1,16 @@
 "use client";
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
-import type { Book, ManualHighlight } from '@/types';
+import type { Book, ManualHighlight, Word, Definition } from '@/types';
 import { mockBooks } from '@/lib/mock-data';
 import { useToast } from "@/hooks/use-toast";
-
-type Word = {
-  text: string;
-  start: number;
-};
+import { summarizeText, defineWord } from '@/ai/flows/reader-flow';
 
 type ReaderContextType = {
   books: Book[];
   currentBook: Book | null;
   selectBook: (bookId: string) => void;
+  importBook: (file: File) => void;
   // TTS State
   isPlaying: boolean;
   isPaused: boolean;
@@ -28,16 +25,29 @@ type ReaderContextType = {
   currentWordIndex: number;
   words: Word[];
   manualHighlights: ManualHighlight[];
-  addManualHighlight: (selection: Selection) => void;
+  addManualHighlight: () => void;
   highlightColor: string;
   setHighlightColor: (color: string) => void;
+  // AI Features
+  summary: string;
+  isSummarizing: boolean;
+  getSummary: () => void;
+  definition: Definition | null;
+  isDefining: boolean;
+  getDefinition: () => void;
+  // Selection
+  selectedText: string;
+  handleSelection: (selection: Selection | null) => void;
+  popoverOpen: boolean;
+  setPopoverOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  popoverTarget: DOMRect | null;
 };
 
 const ReaderContext = createContext<ReaderContextType | null>(null);
 
 export function ReaderProvider({ children }: { children: React.ReactNode }) {
   const { toast } = useToast();
-  const [books] = useState<Book[]>(mockBooks);
+  const [books, setBooks] = useState<Book[]>(mockBooks);
   const [currentBookId, setCurrentBookId] = useState<string | null>(mockBooks[0]?.id || null);
 
   const [isPlaying, setIsPlaying] = useState(false);
@@ -49,6 +59,19 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
   const [currentWordIndex, setCurrentWordIndex] = useState(-1);
   const [manualHighlights, setManualHighlights] = useState<ManualHighlight[]>([]);
   const [highlightColor, setHighlightColor] = useState('yellow');
+
+  // AI State
+  const [summary, setSummary] = useState('');
+  const [isSummarizing, setIsSummarizing] = useState(false);
+  const [definition, setDefinition] = useState<Definition | null>(null);
+  const [isDefining, setIsDefining] = useState(false);
+
+  // Selection state
+  const [selectedText, setSelectedText] = useState('');
+  const [currentSelection, setCurrentSelection] = useState<Selection | null>(null);
+  const [popoverOpen, setPopoverOpen] = useState(false);
+  const [popoverTarget, setPopoverTarget] = useState<DOMRect | null>(null);
+
 
   const currentBook = useMemo(() => books.find(book => book.id === currentBookId) ?? null, [books, currentBookId]);
 
@@ -79,14 +102,50 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
       window.speechSynthesis.cancel();
     }
   }, []);
-
-  const selectBook = (bookId: string) => {
+  
+  const resetStateForNewBook = () => {
     window.speechSynthesis.cancel();
     setIsPlaying(false);
     setIsPaused(false);
     setCurrentWordIndex(-1);
     setManualHighlights([]);
+    setSummary('');
+    setDefinition(null);
+    setSelectedText('');
+    setPopoverOpen(false);
+  };
+
+  const selectBook = (bookId: string) => {
+    resetStateForNewBook();
     setCurrentBookId(bookId);
+  };
+  
+  const importBook = (file: File) => {
+    if (file.type !== 'text/plain') {
+        toast({ title: 'Unsupported File Type', description: 'Please import a .txt file.', variant: 'destructive' });
+        return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = (e) => {
+        const content = e.target?.result as string;
+        if (content) {
+            const newBook: Book = {
+                id: `book-${Date.now()}`,
+                title: file.name.replace('.txt', ''),
+                author: 'Unknown',
+                format: 'TXT',
+                content,
+            };
+            setBooks(prev => [newBook, ...prev]);
+            selectBook(newBook.id);
+            toast({ title: 'Import Successful', description: `"${newBook.title}" has been added to your library.`});
+        }
+    };
+    reader.onerror = () => {
+        toast({ title: 'File Read Error', description: 'There was an error reading the file.', variant: 'destructive' });
+    };
+    reader.readAsText(file);
   };
 
   const handlePlayPause = useCallback(() => {
@@ -138,21 +197,48 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
         setCurrentWordIndex(-1);
       }
 
-      window.speechSynthesis.cancel(); // Clear any previous utterance
+      window.speechSynthesis.cancel();
       window.speechSynthesis.speak(utterance);
       setIsPlaying(true);
       setIsPaused(false);
     }
   }, [currentBook, isPlaying, isPaused, playbackSpeed, selectedVoice, words, toast]);
 
-  const addManualHighlight = useCallback((selection: Selection) => {
-    const readerView = document.getElementById('reader-view-content');
-    if (!readerView || !currentBook) return;
+  const handleSelection = useCallback((selection: Selection | null) => {
+    if (selection) {
+      const text = selection.toString().trim();
+      setSelectedText(text);
+      setCurrentSelection(selection);
 
-    const text = selection.toString();
+      const range = selection.getRangeAt(0);
+      const rect = range.getBoundingClientRect();
+      setPopoverTarget(rect);
+      
+      // Only open popover if a single word is selected for definition
+      if (text.split(/\s+/).length === 1) {
+        setPopoverOpen(true);
+      } else {
+        // For multi-word selections, this is for highlighting
+        setPopoverOpen(false);
+        addManualHighlight();
+      }
+    } else {
+      // Hide popover if selection is cleared
+      setSelectedText('');
+      setCurrentSelection(null);
+      setPopoverOpen(false);
+      setPopoverTarget(null);
+    }
+  }, []);
+
+  const addManualHighlight = useCallback(() => {
+    const readerView = document.getElementById('reader-view-content');
+    if (!readerView || !currentBook || !currentSelection) return;
+
+    const text = currentSelection.toString();
     if (!text) return;
 
-    const range = selection.getRangeAt(0);
+    const range = currentSelection.getRangeAt(0);
     const preSelectionRange = document.createRange();
     preSelectionRange.selectNodeContents(readerView);
     preSelectionRange.setEnd(range.startContainer, range.startOffset);
@@ -168,13 +254,46 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
     };
 
     setManualHighlights(prev => [...prev, newHighlight]);
-    selection.removeAllRanges();
-  }, [currentBook, highlightColor]);
+    currentSelection.removeAllRanges();
+    handleSelection(null); // Clear selection state
+  }, [currentBook, highlightColor, currentSelection]);
+
+  const getSummary = useCallback(async () => {
+    if (!currentBook) return;
+    setIsSummarizing(true);
+    setSummary('');
+    try {
+      const result = await summarizeText({ text: currentBook.content });
+      setSummary(result.summary);
+    } catch (error) {
+      console.error(error);
+      toast({ title: 'Summarization Failed', description: 'Could not generate summary.', variant: 'destructive' });
+    } finally {
+      setIsSummarizing(false);
+    }
+  }, [currentBook, toast]);
+
+  const getDefinition = useCallback(async () => {
+    if (!selectedText) return;
+    setIsDefining(true);
+    setDefinition(null);
+    try {
+      const result = await defineWord({ word: selectedText });
+      setDefinition(result);
+      setPopoverOpen(false);
+    } catch (error) {
+      console.error(error);
+      toast({ title: 'Definition Failed', description: `Could not find a definition for "${selectedText}".`, variant: 'destructive' });
+    } finally {
+      setIsDefining(false);
+    }
+  }, [selectedText, toast]);
 
   const value: ReaderContextType = {
     books,
     currentBook,
     selectBook,
+    importBook,
     isPlaying,
     isPaused,
     playbackSpeed,
@@ -189,6 +308,17 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
     addManualHighlight,
     highlightColor,
     setHighlightColor,
+    summary,
+    isSummarizing,
+    getSummary,
+    definition,
+    isDefining,
+    getDefinition,
+    selectedText,
+    handleSelection,
+    popoverOpen,
+    setPopoverOpen,
+    popoverTarget,
   };
 
   return <ReaderContext.Provider value={value}>{children}</ReaderContext.Provider>;
@@ -201,3 +331,5 @@ export function useReader() {
   }
   return context;
 }
+
+    

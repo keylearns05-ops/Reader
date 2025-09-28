@@ -13,3 +13,15 @@ export type ManualHighlight = {
   endOffset: number;
   color: string;
 };
+
+export type Word = {
+  text: string;
+  start: number;
+};
+
+export type Definition = {
+    word: string;
+    definition: string;
+};
+
+    
