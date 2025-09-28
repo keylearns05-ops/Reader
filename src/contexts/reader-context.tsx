@@ -49,7 +49,7 @@ const ReaderContext = createContext<ReaderContextType | null>(null);
 export function ReaderProvider({ children }: { children: React.ReactNode }) {
   const { toast } = useToast();
   const [books, setBooks] = useState<Book[]>(mockBooks);
-  const [currentBookId, setCurrentBookId] = useState<string | null>(mockBooks[0]?.id || null);
+  const [currentBookId, setCurrentBookId] = useState<string | null>(null);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
@@ -101,17 +101,14 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
         const text = currentBook.content.substring(lastIndex);
         result.push({text, start: lastIndex, end: currentBook.content.length});
     }
-
-    // A simpler regex if the above is too complex.
-    // const wordRegex = /\S+\s*/g;
-    // while ((match = wordRegex.exec(currentBook.content)) !== null) {
-    //   const text = match[0];
-    //   const start = match.index;
-    //   const end = start + text.length;
-    //   result.push({ text, start, end });
-    // }
     return result;
   }, [currentBook]);
+
+  useEffect(() => {
+    if (mockBooks.length > 0) {
+      setCurrentBookId(mockBooks[0].id);
+    }
+  }, []);
 
   useEffect(() => {
     const loadVoices = () => {
@@ -234,43 +231,59 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
   const addManualHighlight = useCallback((color: string) => {
     if (!currentBook || !currentSelection) return;
 
-    const text = currentSelection.toString();
-    if (!text) return;
-
     const range = currentSelection.getRangeAt(0);
+    const container = document.getElementById('reader-view-content');
+    if (!container) return;
 
-    let startNode = range.startContainer;
-    let endNode = range.endContainer;
+    const content = currentBook.content;
 
-    // If startContainer is a text node, get its parent element
-    if (startNode.nodeType === Node.TEXT_NODE) {
-      startNode = startNode.parentElement!;
-    }
-    // If endContainer is a text node, get its parent element
-    if (endNode.nodeType === Node.TEXT_NODE) {
-        endNode = endNode.parentElement!;
-    }
+    let start = 0;
+    let end = 0;
+
+    const preSelectionRange = document.createRange();
+    preSelectionRange.selectNodeContents(container);
+    preSelectionRange.setEnd(range.startContainer, range.startOffset);
+    start = preSelectionRange.toString().length;
+    end = start + range.toString().length;
     
-    const startSpan = (startNode as HTMLElement).closest('span[data-start]');
-    const endSpan = (endNode as HTMLElement).closest('span[data-end]');
-
-    if (!startSpan || !endSpan) return;
-
-    const startOffset = parseInt(startSpan.getAttribute('data-start')!, 10);
-    // Use the end of the text content of the end span to calculate end offset
-    const endOffset = parseInt(endSpan.getAttribute('data-end')!, 10);
-
-    if (isNaN(startOffset) || isNaN(endOffset)) return;
+    // Adjust for newlines, which are not counted in range.toString()
+    const textBefore = content.substring(0, start);
+    const newlinesBefore = (textBefore.match(/\n/g) || []).length;
+    const selectedTextItself = content.substring(start, end);
+    const newlinesInSelected = (selectedTextItself.match(/\n/g) || []).length;
     
-    const newHighlight: ManualHighlight = {
+    start += newlinesBefore;
+    end = start + range.toString().length + newlinesInSelected;
+
+    // A better approach using spans if available
+    const startNode = range.startContainer.parentElement?.closest('span[data-start]');
+    const endNode = range.endContainer.parentElement?.closest('span[data-end]');
+
+    if (startNode && endNode) {
+      const startOffset = parseInt(startNode.dataset.start || '0') + range.startOffset;
+      const endOffset = parseInt(endNode.dataset.start || '0') + range.endOffset;
+        
+      const newHighlight: ManualHighlight = {
         id: `highlight-${Date.now()}`,
         text: currentBook.content.substring(startOffset, endOffset),
         startOffset,
         endOffset,
-        color: color,
-    };
+        color,
+      };
 
-    setManualHighlights(prev => [...prev, newHighlight]);
+      setManualHighlights(prev => [...prev, newHighlight]);
+
+    } else { // Fallback to less reliable method
+      const newHighlight: ManualHighlight = {
+        id: `highlight-${Date.now()}`,
+        text: currentBook.content.substring(start, end),
+        startOffset: start,
+        endOffset: end,
+        color,
+      };
+      setManualHighlights(prev => [...prev, newHighlight]);
+    }
+    
     currentSelection.removeAllRanges();
     setCurrentSelection(null);
     setSelectedText('');
