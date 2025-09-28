@@ -190,28 +190,10 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
           try {
             const book = new EpubBook(arrayBuffer as ArrayBuffer);
             await book.ready;
-
             const metadata = await book.loaded.metadata;
-            const rendition = book.renderTo(document.createElement('div'));
-            await rendition.display();
-
-            const allSections = await Promise.all(
-              book.spine.items.map(async (item) => {
-                const doc = await item.load();
-                const body = doc.querySelector('body');
-                if (body) {
-                  let content = '';
-                  // Extract from common block elements to preserve paragraph breaks
-                  body.querySelectorAll('p, h1, h2, h3, h4, h5, h6').forEach(el => {
-                    content += el.textContent + '\n\n';
-                  });
-                  return content.trim();
-                }
-                return '';
-              })
-            );
             
-            const fullContent = allSections.join('\n\n').trim();
+            // This is a more robust way to get all text content
+            const fullContent = await book.text();
 
             if (!fullContent) {
               throw new Error("EPUB content could not be extracted.");
@@ -311,26 +293,31 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
     const range = currentSelection.getRangeAt(0);
     const container = document.getElementById('reader-view-content');
     if (!container) return;
-  
-    const findWordSpan = (node: Node): HTMLElement | null => {
-      let current: Node | null = node;
-      while (current && current !== container) {
-        if (current.nodeType === Node.ELEMENT_NODE && (current as HTMLElement).hasAttribute('data-start')) {
-          return current as HTMLElement;
+
+    const getSpanOffset = (node: Node | null): number | null => {
+        while (node && node !== container) {
+            if (node.nodeType === Node.ELEMENT_NODE && (node as HTMLElement).dataset.start) {
+                return parseInt((node as HTMLElement).dataset.start!, 10);
+            }
+            node = node.parentNode;
         }
-        current = current.parentNode;
-      }
-      return null;
+        return null;
     };
-  
-    const startSpan = findWordSpan(range.startContainer);
-    const endSpan = findWordSpan(range.endContainer);
-  
-    if (startSpan && endSpan) {
-      const startOffset = parseInt(startSpan.getAttribute('data-start') || '0', 10);
-      const endOffset = parseInt(endSpan.getAttribute('data-end') || '0', 10);
-  
-      if (startOffset < endOffset) {
+
+    const startOffset = getSpanOffset(range.startContainer);
+    const endOffsetNode = range.endContainer.nodeType === Node.TEXT_NODE
+        ? range.endContainer.parentNode
+        : range.endContainer;
+    
+    let endOffset : number | null;
+    const endSpan = (endOffsetNode as HTMLElement).closest('[data-end]');
+    if (endSpan) {
+        endOffset = parseInt((endSpan as HTMLElement).dataset.end!, 10);
+    } else {
+        endOffset = getSpanOffset(range.endContainer);
+    }
+
+    if (startOffset !== null && endOffset !== null && startOffset < endOffset) {
         const text = currentBook.content.substring(startOffset, endOffset);
   
         const newHighlight: ManualHighlight = {
@@ -342,7 +329,6 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
         };
         
         setManualHighlights(prev => [...prev, newHighlight].sort((a, b) => a.startOffset - b.startOffset));
-      }
     }
   
     currentSelection.removeAllRanges();
@@ -427,7 +413,7 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
     summary,
     isSummarizing,
     getSummary,
-    definition,
+definition,
     isDefining,
     getDefinition,
     selectedText,
