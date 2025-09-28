@@ -115,9 +115,6 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
     // This effect runs only on the client, after hydration
     setIsClient(true);
     setBooks(mockBooks);
-    if (mockBooks.length > 0) {
-      setCurrentBookId(mockBooks[0].id);
-    }
     
     const loadVoices = () => {
       const voices = window.speechSynthesis.getVoices();
@@ -144,6 +141,12 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
       }
     }
   }, []);
+
+  useEffect(() => {
+    if (isClient && books.length > 0 && !currentBookId) {
+      setCurrentBookId(books[0].id);
+    }
+  }, [isClient, books, currentBookId]);
   
   const resetStateForNewBook = () => {
     if (typeof window !== 'undefined' && window.speechSynthesis) {
@@ -233,7 +236,7 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
             toast({ title: 'Import Successful', description: `"${newBook.title}" has been added to your library.` });
           } catch (error) {
             console.error('EPUB parsing error:', error);
-            toast({ title: 'EPUB Parse Error', description: 'Could not parse the EPUB file.', variant: 'destructive' });
+            toast({ title: 'EPUB Parse Error', description: 'Could not parse the EPUB file. It might be corrupted or in an unsupported format.', variant: 'destructive' });
           }
         }
       };
@@ -506,3 +509,5 @@ export function useReader() {
   }
   return context;
 }
+
+    
