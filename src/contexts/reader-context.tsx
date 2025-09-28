@@ -51,6 +51,7 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
   const { toast } = useToast();
   const [books, setBooks] = useState<Book[]>([]);
   const [currentBookId, setCurrentBookId] = useState<string | null>(null);
+  const [isClient, setIsClient] = useState(false);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
@@ -111,6 +112,7 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     // This effect runs only on the client, after hydration
+    setIsClient(true);
     setBooks(mockBooks);
     if (mockBooks.length > 0) {
       setCurrentBookId(mockBooks[0].id);
@@ -460,7 +462,7 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
   }, [selectedText, toast]);
 
   const value: ReaderContextType = {
-    books,
+    books: isClient ? books : [],
     currentBook,
     selectBook,
     importBook,
@@ -502,3 +504,5 @@ export function useReader() {
   }
   return context;
 }
+
+    
