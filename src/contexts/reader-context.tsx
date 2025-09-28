@@ -105,10 +105,10 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
   }, [currentBook]);
 
   useEffect(() => {
-    if (mockBooks.length > 0) {
+    if (mockBooks.length > 0 && currentBookId === null) {
       setCurrentBookId(mockBooks[0].id);
     }
-  }, []);
+  }, [mockBooks, currentBookId]);
 
   useEffect(() => {
     const loadVoices = () => {
@@ -119,16 +119,25 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
         setSelectedVoice(defaultVoice);
       }
     };
-    loadVoices();
-    window.speechSynthesis.onvoiceschanged = loadVoices;
+    
+    // Check if speechSynthesis is available before using it.
+    if (typeof window !== 'undefined' && window.speechSynthesis) {
+        loadVoices();
+        window.speechSynthesis.onvoiceschanged = loadVoices;
+    }
+
     return () => {
-      window.speechSynthesis.onvoiceschanged = null;
-      window.speechSynthesis.cancel();
+      if (typeof window !== 'undefined' && window.speechSynthesis) {
+        window.speechSynthesis.onvoiceschanged = null;
+        window.speechSynthesis.cancel();
+      }
     }
   }, []);
   
   const resetStateForNewBook = () => {
-    window.speechSynthesis.cancel();
+    if (typeof window !== 'undefined' && window.speechSynthesis) {
+      window.speechSynthesis.cancel();
+    }
     setIsPlaying(false);
     setIsPaused(false);
     setCurrentWordIndex(-1);
