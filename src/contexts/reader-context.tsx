@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
+import ePub from 'epubjs';
 import type { Book, ManualHighlight, Word, Definition } from '@/types';
 import { mockBooks } from '@/lib/mock-data';
 import { useToast } from "@/hooks/use-toast";
@@ -139,7 +140,7 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
         }
       }
     }
-  }, [isClient, books, currentBookId]);
+  }, [isClient]);
   
   const resetStateForNewBook = () => {
     if (typeof window !== 'undefined' && window.speechSynthesis) {
@@ -165,8 +166,9 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
   const importBook = (file: File) => {
     const fileType = file.name.split('.').pop()?.toLowerCase();
 
+    const reader = new FileReader();
+
     if (fileType === 'txt') {
-        const reader = new FileReader();
         reader.onload = (e) => {
             const content = e.target?.result as string;
             if (content) {
@@ -186,7 +188,53 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
             toast({ title: 'File Read Error', description: 'There was an error reading the file.', variant: 'destructive' });
         };
         reader.readAsText(file);
-    } else if (['epub', 'pdf', 'mobi'].includes(fileType || '')) {
+    } else if (fileType === 'epub') {
+      reader.onload = async (e) => {
+        const arrayBuffer = e.target?.result as ArrayBuffer;
+        if (arrayBuffer) {
+          try {
+            const book = ePub(arrayBuffer);
+            const metadata = await book.loaded.metadata;
+            
+            const fullContent = await book.loaded.spine.then(spine => {
+              const sectionPromises = spine.items.map(item => {
+                return item.load(book.load.bind(book)).then(doc => {
+                  const body = doc.querySelector('body');
+                  if (body) {
+                    // Replace block elements with newlines to preserve paragraph structure
+                    body.querySelectorAll('p, h1, h2, h3, h4, h5, h6, div, blockquote').forEach(el => {
+                       el.insertAdjacentText('afterend', '\n\n');
+                    });
+                    return body.textContent || '';
+                  }
+                  return '';
+                });
+              });
+              return Promise.all(sectionPromises);
+            });
+
+            const newBook: Book = {
+              id: `book-${Date.now()}`,
+              title: metadata.title || file.name.replace('.epub', ''),
+              author: metadata.creator || 'Unknown',
+              format: 'EPUB',
+              content: fullContent.join(' ').replace(/\n{3,}/g, '\n\n').trim(), // Join sections and clean up whitespace
+            };
+
+            setBooks(prev => [newBook, ...prev]);
+            selectBook(newBook.id);
+            toast({ title: 'Import Successful', description: `"${newBook.title}" has been added to your library.` });
+          } catch (error) {
+            console.error('EPUB parsing error:', error);
+            toast({ title: 'EPUB Parse Error', description: 'Could not parse the EPUB file.', variant: 'destructive' });
+          }
+        }
+      };
+      reader.onerror = () => {
+        toast({ title: 'File Read Error', description: 'There was an error reading the file.', variant: 'destructive' });
+      };
+      reader.readAsArrayBuffer(file);
+    } else if (['pdf', 'mobi'].includes(fileType || '')) {
         toast({
             title: 'Format Not Yet Supported',
             description: `Support for .${fileType} files is coming soon!`,
@@ -257,63 +305,85 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
     if (!currentBook || !currentSelection) return;
 
     const range = currentSelection.getRangeAt(0);
-    const container = range.commonAncestorContainer;
+    const container = document.getElementById('reader-view-content');
+    if (!container) return;
 
-    // Helper to find the word span and its start index
-    const findWordInfo = (node: Node, offset: number): {start: number, end: number, content: string} | null => {
-      let currentElement = node.nodeType === Node.TEXT_NODE ? node.parentElement : node as HTMLElement;
-      const readerView = document.getElementById('reader-view-content');
-      
-      while(currentElement && currentElement !== readerView) {
-        if (currentElement.hasAttribute('data-start')) {
-          const wordStart = parseInt(currentElement.getAttribute('data-start')!, 10);
-          const wordEnd = parseInt(currentElement.getAttribute('data-end')!, 10);
-          const textContent = currentElement.textContent || '';
-          
-          // This is a rough approximation. A more robust solution might need to map DOM offsets to string offsets.
-          const charOffset = Math.floor((offset / (node.textContent?.length || 1)) * textContent.length);
+    const walker = document.createTreeWalker(container, Node.TEXT_NODE);
+    let charCount = 0;
+    let startOffset = -1;
+    let endOffset = -1;
 
-          return { start: wordStart, end: wordEnd, content: textContent };
+    // Find start offset
+    while(walker.nextNode()) {
+        const node = walker.currentNode;
+        if (node === range.startContainer) {
+            startOffset = charCount + range.startOffset;
+            break;
         }
-        currentElement = currentElement.parentElement;
-      }
-      return null;
+        charCount += node.textContent?.length || 0;
     }
     
-    const startWordInfo = findWordInfo(range.startContainer, range.startOffset);
-    const endWordInfo = findWordInfo(range.endContainer, range.endOffset);
+    // Reset walker to find end offset
+    walker.currentNode = container;
+    charCount = 0;
+    while(walker.nextNode()) {
+        const node = walker.currentNode;
+        if (node === range.endContainer) {
+            endOffset = charCount + range.endOffset;
+            break;
+        }
+        charCount += node.textContent?.length || 0;
+    }
 
-    if (startWordInfo && endWordInfo) {
-        // This is a simplified calculation. The most reliable way is to find the absolute character index
-        // from the start of the book's content.
-        
-        // Find all word spans within the selection
-        const allSpans = Array.from(document.getElementById('reader-view-content')?.querySelectorAll('span[data-start]') || []);
-        const startIndex = allSpans.findIndex(span => span.getAttribute('data-start') === String(startWordInfo.start));
-        const endIndex = allSpans.findIndex(span => span.getAttribute('data-start') === String(endWordInfo.start));
+    if (startOffset !== -1 && endOffset !== -1) {
+        // The offsets are relative to the rendered text, need to map back to original content
+        const allSpans = Array.from(container.querySelectorAll('span[data-start]'));
+        let currentTextPos = 0;
+        let originalStart = -1;
+        let originalEnd = -1;
 
-        if (startIndex !== -1 && endIndex !== -1) {
-            const selectedSpans = allSpans.slice(startIndex, endIndex + 1);
-            if (selectedSpans.length > 0) {
-                const firstSpan = selectedSpans[0];
-                const lastSpan = selectedSpans[selectedSpans.length - 1];
-
-                const startOffset = parseInt(firstSpan.getAttribute('data-start')!, 10);
-                const endOffset = parseInt(lastSpan.getAttribute('data-end')!, 10);
-                
-                const text = currentBook.content.substring(startOffset, endOffset);
-
-                const newHighlight: ManualHighlight = {
-                  id: `highlight-${Date.now()}`,
-                  text: text,
-                  startOffset,
-                  endOffset,
-                  color,
-                };
-                
-                // Prevent duplicate or overlapping highlights for simplicity
-                setManualHighlights(prev => [...prev.filter(h => h.endOffset <= startOffset || h.startOffset >= endOffset), newHighlight]);
+        for (const span of allSpans) {
+            const spanText = span.textContent || '';
+            const spanLength = spanText.length;
+            const originalSpanStart = parseInt(span.getAttribute('data-start')!, 10);
+            
+            // Check for start
+            if (originalStart === -1 && currentTextPos <= startOffset && startOffset < currentTextPos + spanLength) {
+                const offsetInSpan = startOffset - currentTextPos;
+                originalStart = originalSpanStart + offsetInSpan;
             }
+
+            // Check for end
+            if (originalEnd === -1 && currentTextPos <= endOffset && endOffset <= currentTextPos + spanLength) {
+                const offsetInSpan = endOffset - currentTextPos;
+                originalEnd = originalSpanStart + offsetInSpan;
+            }
+            
+            currentTextPos += spanLength;
+            if(originalStart !== -1 && originalEnd !== -1) break;
+        }
+        
+        // This is a fallback if the end is in a different span
+        if(originalStart !== -1 && originalEnd === -1) {
+            const lastSpan = allSpans[allSpans.length - 1];
+            if (lastSpan) {
+                originalEnd = parseInt(lastSpan.getAttribute('data-end')!, 10);
+            }
+        }
+
+
+        if (originalStart !== -1 && originalEnd !== -1) {
+            const text = currentBook.content.substring(originalStart, originalEnd);
+
+            const newHighlight: ManualHighlight = {
+                id: `highlight-${Date.now()}`,
+                text: text,
+                startOffset: originalStart,
+                endOffset: originalEnd,
+                color,
+            };
+            
+            setManualHighlights(prev => [...prev.filter(h => h.endOffset <= originalStart || h.startOffset >= originalEnd), newHighlight]);
         }
     }
     
