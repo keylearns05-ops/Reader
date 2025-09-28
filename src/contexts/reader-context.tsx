@@ -127,14 +127,12 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
         }
 
         window.speechSynthesis.onvoiceschanged = loadVoices;
-        window.speechSynthesis.addEventListener('voiceschanged', loadVoices);
         loadVoices();
     }
 
     return () => {
       if (typeof window !== 'undefined' && window.speechSynthesis) {
         window.speechSynthesis.onvoiceschanged = null;
-        window.speechSynthesis.removeEventListener('voiceschanged', loadVoices);
         window.speechSynthesis.cancel();
       }
     }
@@ -193,27 +191,44 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
           try {
             const book = ePub(arrayBuffer as ArrayBuffer);
             const metadata = await book.loaded.metadata;
-            const spine = await book.loaded.spine;
             
-            const sectionPromises = spine.items.map(async (item: any) => {
-                const section = book.section(item.href);
-                await section.load(); // Ensure section is loaded
-                const doc = section.document;
-                const body = doc.querySelector('body');
-                if (body) {
-                  const content: string[] = [];
-                  body.querySelectorAll('p, h1, h2, h3, h4, h5, h6').forEach(el => {
-                    if (el.textContent) {
-                      content.push(el.textContent);
+            // Generate locations and then get the full text content
+            await book.ready;
+            const locations = await book.locations.generate(10000); // Generate locations to process content
+            const all_text: string[] = [];
+            
+            for (const location of locations) {
+                const item = book.spine.get(location.start.cfi);
+                if (item) {
+                    const doc = await item.load();
+                    if(doc.body) {
+                        all_text.push(doc.body.innerText || doc.body.textContent || "");
                     }
-                  });
-                  return content.join('\n\n');
                 }
-                return '';
-            });
+            }
+            
+            let fullContent = '';
+            // A more robust way to get all content if the above fails
+            const allSections = await Promise.all(book.spine.items.map(async (item) => {
+              const section = await item.load();
+              const body = section.querySelector('body');
+              return body?.textContent || '';
+            }));
 
-            const fullContentArrays = await Promise.all(sectionPromises);
-            const fullContent = fullContentArrays.join('\n\n').trim();
+            fullContent = allSections.join('\n\n').trim();
+
+            if (!fullContent) {
+              // Fallback for very simple EPUBS
+               const bookText = await book.loaded.spine.each(async (section: any) => {
+                  const loadedSection = await section.load();
+                  const body = loadedSection.querySelector('body');
+                  if (body) {
+                    return body.textContent;
+                  }
+                  return '';
+               });
+               fullContent = bookText.join('\n\n');
+            }
             
             const newBook: Book = {
               id: `book-${Date.now()}`,
@@ -303,55 +318,58 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
     }
   }, [currentBook, isPlaying, isPaused, playbackSpeed, selectedVoice, words, toast]);
 
-  const addManualHighlight = useCallback((color: string) => {
-    if (!currentBook || !currentSelection) return;
-
+  const addManualHighlight = (color: string) => {
+    if (!currentSelection || !currentBook) return;
+  
     const range = currentSelection.getRangeAt(0);
     const container = document.getElementById('reader-view-content');
     if (!container) return;
-
-    // Helper to find the parent span with a data attribute
-    const findParentSpan = (node: Node, attribute: string): HTMLElement | null => {
-        let currentNode: Node | null = node;
-        while (currentNode && currentNode !== container) {
-            if (currentNode.nodeType === Node.ELEMENT_NODE && (currentNode as HTMLElement).hasAttribute(attribute)) {
-                return currentNode as HTMLElement;
-            }
-            currentNode = currentNode.parentNode;
+  
+    const findWordSpan = (node: Node): HTMLElement | null => {
+      let current: Node | null = node;
+      while (current && current !== container) {
+        if (current.nodeType === Node.ELEMENT_NODE && (current as HTMLElement).hasAttribute('data-start')) {
+          return current as HTMLElement;
         }
-        return null;
+        current = current.parentNode;
+      }
+      return null;
     };
-
-    const startSpan = findParentSpan(range.startContainer, 'data-start');
-    const endSpan = findParentSpan(range.endContainer, 'data-end');
-
+  
+    const startSpan = findWordSpan(range.startContainer);
+    const endSpan = findWordSpan(range.endContainer);
+  
     if (startSpan && endSpan) {
-        const startOffset = parseInt(startSpan.getAttribute('data-start')!, 10) + range.startOffset;
-        const endOffset = parseInt(endSpan.getAttribute('data-start')!, 10) + range.endOffset;
+      const startOffset = parseInt(startSpan.getAttribute('data-start')!) + (range.startContainer.nodeType === Node.TEXT_NODE ? range.startOffset : 0);
+      
+      // For end offset, we take the end of the span, not a partial offset.
+      const endOffset = parseInt(endSpan.getAttribute('data-end')!);
+  
+      if (startOffset < endOffset) {
+        const text = currentBook.content.substring(startOffset, endOffset);
+  
+        const newHighlight: ManualHighlight = {
+          id: `highlight-${Date.now()}`,
+          text: text,
+          startOffset: startOffset,
+          endOffset: endOffset,
+          color,
+        };
         
-        if (startOffset < endOffset) {
-            const text = currentBook.content.substring(startOffset, endOffset);
-            
-            const newHighlight: ManualHighlight = {
-                id: `highlight-${Date.now()}`,
-                text: text,
-                startOffset: startOffset,
-                endOffset: endOffset,
-                color,
-            };
-            
-            // Filter out any highlights that are fully contained within the new one
-            setManualHighlights(prev => [...prev.filter(h => h.endOffset <= startOffset || h.startOffset >= endOffset), newHighlight]);
-        }
+        // Prevent overlapping highlights by removing any that are fully contained.
+        setManualHighlights(prev => [
+            ...prev.filter(h => h.endOffset <= startOffset || h.startOffset >= endOffset),
+            newHighlight
+        ].sort((a, b) => a.startOffset - b.startOffset));
+      }
     }
-    
+  
     // Cleanup selection
     currentSelection.removeAllRanges();
     setCurrentSelection(null);
-    setSelectedText('');
     setPopoverOpen(false);
-    setPopoverTarget(null);
-  }, [currentBook, currentSelection]);
+  };
+  
 
   const handleSelection = useCallback((selection: Selection | null) => {
     if (selection && selection.toString().trim().length > 0) {
@@ -451,3 +469,5 @@ export function useReader() {
   }
   return context;
 }
+
+    
