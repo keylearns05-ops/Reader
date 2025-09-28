@@ -49,7 +49,7 @@ const ReaderContext = createContext<ReaderContextType | null>(null);
 
 export function ReaderProvider({ children }: { children: React.ReactNode }) {
   const { toast } = useToast();
-  const [books, setBooks] = useState<Book[]>(mockBooks);
+  const [books, setBooks] = useState<Book[]>([]);
   const [currentBookId, setCurrentBookId] = useState<string | null>(null);
   const [isClient, setIsClient] = useState(false);
 
@@ -115,9 +115,7 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (isClient) {
-      if (books.length > 0 && !currentBookId) {
-        setCurrentBookId(books[0].id);
-      }
+      setBooks(mockBooks);
 
       const loadVoices = () => {
         const voices = window.speechSynthesis.getVoices();
@@ -141,6 +139,12 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
       }
     }
   }, [isClient]);
+
+  useEffect(() => {
+    if(isClient && books.length > 0 && !currentBookId) {
+        setCurrentBookId(books[0].id)
+    }
+  }, [isClient, books, currentBookId])
   
   const resetStateForNewBook = () => {
     if (typeof window !== 'undefined' && window.speechSynthesis) {
@@ -194,25 +198,25 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
         if (arrayBuffer) {
           try {
             const book = ePub(arrayBuffer);
+            await book.ready;
             const metadata = await book.loaded.metadata;
+            const spine = await book.loaded.spine;
             
-            const fullContent = await book.loaded.spine.then(spine => {
-              const sectionPromises = spine.items.map(item => {
-                return item.load(book.load.bind(book)).then(doc => {
-                  const body = doc.querySelector('body');
-                  if (body) {
-                    // Replace block elements with newlines to preserve paragraph structure
-                    body.querySelectorAll('p, h1, h2, h3, h4, h5, h6, div, blockquote').forEach(el => {
-                       el.insertAdjacentText('afterend', '\n\n');
-                    });
-                    return body.textContent || '';
-                  }
-                  return '';
+            const sectionPromises = spine.items.map(async (item) => {
+              const section = book.section(item.href);
+              const doc = await section.load();
+              const body = doc.querySelector('body');
+              if (body) {
+                body.querySelectorAll('p, h1, h2, h3, h4, h5, h6, div, blockquote').forEach(el => {
+                   el.insertAdjacentText('afterend', '\n\n');
                 });
-              });
-              return Promise.all(sectionPromises);
+                return body.textContent || '';
+              }
+              return '';
             });
 
+            const fullContent = await Promise.all(sectionPromises);
+            
             const newBook: Book = {
               id: `book-${Date.now()}`,
               title: metadata.title || file.name.replace('.epub', ''),
@@ -308,83 +312,55 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
     const container = document.getElementById('reader-view-content');
     if (!container) return;
 
-    const walker = document.createTreeWalker(container, Node.TEXT_NODE);
-    let charCount = 0;
-    let startOffset = -1;
-    let endOffset = -1;
+    const allSpans = Array.from(container.querySelectorAll('span[data-start]'));
 
-    // Find start offset
-    while(walker.nextNode()) {
-        const node = walker.currentNode;
-        if (node === range.startContainer) {
-            startOffset = charCount + range.startOffset;
-            break;
+    let startCharOffset = 0;
+    const startNode = range.startContainer;
+    for(const span of allSpans) {
+      if(span.contains(startNode)){
+        const spanStart = parseInt(span.getAttribute('data-start')!, 10);
+        let spanTextContent = '';
+        // iterate through child nodes to get text content to calculate offset
+        for(const childNode of span.childNodes){
+            if(childNode === startNode){
+                break;
+            }
+            spanTextContent += childNode.textContent || '';
         }
-        charCount += node.textContent?.length || 0;
-    }
-    
-    // Reset walker to find end offset
-    walker.currentNode = container;
-    charCount = 0;
-    while(walker.nextNode()) {
-        const node = walker.currentNode;
-        if (node === range.endContainer) {
-            endOffset = charCount + range.endOffset;
-            break;
-        }
-        charCount += node.textContent?.length || 0;
+        startCharOffset = spanStart + spanTextContent.length + range.startOffset;
+        break;
+      }
     }
 
-    if (startOffset !== -1 && endOffset !== -1) {
-        // The offsets are relative to the rendered text, need to map back to original content
-        const allSpans = Array.from(container.querySelectorAll('span[data-start]'));
-        let currentTextPos = 0;
-        let originalStart = -1;
-        let originalEnd = -1;
-
-        for (const span of allSpans) {
-            const spanText = span.textContent || '';
-            const spanLength = spanText.length;
-            const originalSpanStart = parseInt(span.getAttribute('data-start')!, 10);
-            
-            // Check for start
-            if (originalStart === -1 && currentTextPos <= startOffset && startOffset < currentTextPos + spanLength) {
-                const offsetInSpan = startOffset - currentTextPos;
-                originalStart = originalSpanStart + offsetInSpan;
+    let endCharOffset = 0;
+    const endNode = range.endContainer;
+    for(const span of allSpans) {
+      if(span.contains(endNode)){
+        const spanStart = parseInt(span.getAttribute('data-start')!, 10);
+        let spanTextContent = '';
+        for(const childNode of span.childNodes){
+            if(childNode === endNode){
+                break;
             }
-
-            // Check for end
-            if (originalEnd === -1 && currentTextPos <= endOffset && endOffset <= currentTextPos + spanLength) {
-                const offsetInSpan = endOffset - currentTextPos;
-                originalEnd = originalSpanStart + offsetInSpan;
-            }
-            
-            currentTextPos += spanLength;
-            if(originalStart !== -1 && originalEnd !== -1) break;
+            spanTextContent += childNode.textContent || '';
         }
+        endCharOffset = spanStart + spanTextContent.length + range.endOffset;
+        break;
+      }
+    }
+
+    if (startCharOffset < endCharOffset) {
+        const text = currentBook.content.substring(startCharOffset, endCharOffset);
         
-        // This is a fallback if the end is in a different span
-        if(originalStart !== -1 && originalEnd === -1) {
-            const lastSpan = allSpans[allSpans.length - 1];
-            if (lastSpan) {
-                originalEnd = parseInt(lastSpan.getAttribute('data-end')!, 10);
-            }
-        }
-
-
-        if (originalStart !== -1 && originalEnd !== -1) {
-            const text = currentBook.content.substring(originalStart, originalEnd);
-
-            const newHighlight: ManualHighlight = {
-                id: `highlight-${Date.now()}`,
-                text: text,
-                startOffset: originalStart,
-                endOffset: originalEnd,
-                color,
-            };
-            
-            setManualHighlights(prev => [...prev.filter(h => h.endOffset <= originalStart || h.startOffset >= originalEnd), newHighlight]);
-        }
+        const newHighlight: ManualHighlight = {
+            id: `highlight-${Date.now()}`,
+            text: text,
+            startOffset: startCharOffset,
+            endOffset: endCharOffset,
+            color,
+        };
+        
+        setManualHighlights(prev => [...prev.filter(h => h.endOffset <= startCharOffset || h.startOffset >= endCharOffset), newHighlight]);
     }
     
     currentSelection.removeAllRanges();
