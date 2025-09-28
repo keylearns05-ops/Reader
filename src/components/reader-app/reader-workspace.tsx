@@ -77,46 +77,48 @@ export function ReaderWorkspace() {
 
   return (
     <ScrollArea className="flex-1">
-      <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
-        <PopoverTrigger asChild>
-          <div 
-            id="popover-anchor" 
-            style={{
-              position: 'absolute',
-              top: popoverTarget?.top,
-              left: popoverTarget?.left,
-              width: popoverTarget?.width,
-              height: popoverTarget?.height,
-            }}
-          />
-        </PopoverTrigger>
-        <div className="p-8 lg:p-12" onMouseUp={handleMouseUp}>
-          <h2 className="text-3xl font-bold font-headline mb-2">{currentBook.title}</h2>
-          <p className="text-lg text-muted-foreground mb-8">{currentBook.author}</p>
-          <div id="reader-view-content" className="text-lg leading-relaxed selection:bg-primary/50" style={{ whiteSpace: 'pre-wrap' }}>
-            {wordSpans}
-          </div>
-        </div>
-        <PopoverContent className="w-auto p-1 flex items-center gap-1">
-          {HIGHLIGHT_COLORS.map(color => (
-            <Button
-              key={color}
-              size="icon"
-              variant="ghost"
-              className={cn(
-                `bg-${color}-300/50 hover:bg-${color}-400/50 w-7 h-7 rounded-full`
-              )}
-              onClick={() => addManualHighlight(color)}
+      <div className="relative">
+        <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
+          <PopoverTrigger asChild>
+            <div 
+              id="popover-anchor" 
+              style={{
+                position: 'absolute',
+                top: popoverTarget?.top,
+                left: popoverTarget?.left,
+                width: popoverTarget?.width,
+                height: popoverTarget?.height,
+              }}
             />
-          ))}
-          {isSingleWordSelected && (
-            <Button onClick={getDefinition} disabled={!selectedText || isDefining} size="sm" variant="ghost">
-              {isDefining ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Languages className="mr-2 h-4 w-4" />}
-              Define
-            </Button>
-          )}
-        </PopoverContent>
-      </Popover>
+          </PopoverTrigger>
+          <div className="p-8 lg:p-12" onMouseUp={handleMouseUp}>
+            <h2 className="text-3xl font-bold font-headline mb-2">{currentBook.title}</h2>
+            <p className="text-lg text-muted-foreground mb-8">{currentBook.author}</p>
+            <div id="reader-view-content" className="text-lg leading-relaxed selection:bg-primary/50" style={{ whiteSpace: 'pre-wrap' }}>
+              {wordSpans}
+            </div>
+          </div>
+          <PopoverContent className="w-auto p-1 flex items-center gap-1">
+            {HIGHLIGHT_COLORS.map(color => (
+              <Button
+                key={color}
+                size="icon"
+                variant="ghost"
+                className={cn(
+                  `bg-${color}-300/50 hover:bg-${color}-400/50 w-7 h-7 rounded-full`
+                )}
+                onClick={() => addManualHighlight(color)}
+              />
+            ))}
+            {isSingleWordSelected && (
+              <Button onClick={getDefinition} disabled={!selectedText || isDefining} size="sm" variant="ghost">
+                {isDefining ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Languages className="mr-2 h-4 w-4" />}
+                Define
+              </Button>
+            )}
+          </PopoverContent>
+        </Popover>
+      </div>
     </ScrollArea>
   );
 }
