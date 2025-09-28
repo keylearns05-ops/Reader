@@ -49,7 +49,7 @@ const ReaderContext = createContext<ReaderContextType | null>(null);
 
 export function ReaderProvider({ children }: { children: React.ReactNode }) {
   const { toast } = useToast();
-  const [books, setBooks] = useState<Book[]>(mockBooks);
+  const [books, setBooks] = useState<Book[]>([]);
   const [currentBookId, setCurrentBookId] = useState<string | null>(null);
 
   const [isPlaying, setIsPlaying] = useState(false);
@@ -108,13 +108,14 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
     return result;
   }, [currentBook]);
 
-  useEffect(() => {
-    if (mockBooks.length > 0 && !currentBookId) {
-      setCurrentBookId(mockBooks[0].id);
-    }
-  }, [currentBookId]);
 
   useEffect(() => {
+    // This effect runs only on the client, after hydration
+    setBooks(mockBooks);
+    if (mockBooks.length > 0) {
+      setCurrentBookId(mockBooks[0].id);
+    }
+    
     const loadVoices = () => {
       const voices = window.speechSynthesis.getVoices();
       if (voices.length > 0) {
