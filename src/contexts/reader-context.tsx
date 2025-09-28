@@ -85,13 +85,11 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
 
   const words = useMemo(() => {
     if (!currentBook) return [];
-    // This regex now also captures the trailing space to handle spacing correctly
-    const wordRegex = /[\w'-]+(?:[.,!?;]\s*|\s+)/g;
+    const wordRegex = /[\w'-]+(?:[.,!?;]\s*|\s+)|[^\w\s'-]+/g;
     let match;
     const result: Word[] = [];
     let lastIndex = 0;
     while ((match = wordRegex.exec(currentBook.content)) !== null) {
-      // Add any non-word content (like multiple spaces or newlines) as a separate chunk
       if (match.index > lastIndex) {
         const text = currentBook.content.substring(lastIndex, match.index);
         result.push({ text: text, start: lastIndex, end: match.index });
@@ -102,7 +100,6 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
       result.push({ text, start, end });
       lastIndex = end;
     }
-    // Add any remaining text at the end
     if (lastIndex < currentBook.content.length) {
         const text = currentBook.content.substring(lastIndex);
         result.push({text, start: lastIndex, end: currentBook.content.length});
@@ -112,9 +109,7 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
 
 
   useEffect(() => {
-    // This effect runs only on the client, after hydration
     setIsClient(true);
-    setBooks(mockBooks);
     
     const loadVoices = () => {
       const voices = window.speechSynthesis.getVoices();
@@ -126,11 +121,14 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
     };
 
     if (typeof window !== 'undefined' && window.speechSynthesis) {
-        // onvoiceschanged is deprecated but necessary for some browsers
+        setBooks(mockBooks);
+        if (mockBooks.length > 0) {
+          setCurrentBookId(mockBooks[0].id);
+        }
+
         window.speechSynthesis.onvoiceschanged = loadVoices;
-        // The 'voiceschanged' event is the standard way
         window.speechSynthesis.addEventListener('voiceschanged', loadVoices);
-        loadVoices(); // Initial call in case voices are already loaded
+        loadVoices();
     }
 
     return () => {
@@ -141,12 +139,6 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
       }
     }
   }, []);
-
-  useEffect(() => {
-    if (isClient && books.length > 0 && !currentBookId) {
-      setCurrentBookId(books[0].id);
-    }
-  }, [isClient, books, currentBookId]);
   
   const resetStateForNewBook = () => {
     if (typeof window !== 'undefined' && window.speechSynthesis) {
@@ -318,92 +310,42 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
     const container = document.getElementById('reader-view-content');
     if (!container) return;
 
-    const allSpans = Array.from(container.querySelectorAll('span[data-start]'));
-
-    let startCharOffset = -1;
-    const startNode = range.startContainer;
-    
-    for(const span of allSpans) {
-        if(span.contains(startNode)){
-            const spanStart = parseInt(span.getAttribute('data-start')!, 10);
-            
-            let offsetWithinSpan = 0;
-            const treeWalker = document.createTreeWalker(span, Node.TEXT_NODE);
-            while (treeWalker.nextNode()) {
-                if (treeWalker.currentNode === startNode) {
-                    offsetWithinSpan += range.startOffset;
-                    break;
-                }
-                offsetWithinSpan += treeWalker.currentNode.textContent?.length || 0;
+    // Helper to find the parent span with a data attribute
+    const findParentSpan = (node: Node, attribute: string): HTMLElement | null => {
+        let currentNode: Node | null = node;
+        while (currentNode && currentNode !== container) {
+            if (currentNode.nodeType === Node.ELEMENT_NODE && (currentNode as HTMLElement).hasAttribute(attribute)) {
+                return currentNode as HTMLElement;
             }
+            currentNode = currentNode.parentNode;
+        }
+        return null;
+    };
+
+    const startSpan = findParentSpan(range.startContainer, 'data-start');
+    const endSpan = findParentSpan(range.endContainer, 'data-end');
+
+    if (startSpan && endSpan) {
+        const startOffset = parseInt(startSpan.getAttribute('data-start')!, 10) + range.startOffset;
+        const endOffset = parseInt(endSpan.getAttribute('data-start')!, 10) + range.endOffset;
+        
+        if (startOffset < endOffset) {
+            const text = currentBook.content.substring(startOffset, endOffset);
             
-            startCharOffset = spanStart + offsetWithinSpan;
-            break;
+            const newHighlight: ManualHighlight = {
+                id: `highlight-${Date.now()}`,
+                text: text,
+                startOffset: startOffset,
+                endOffset: endOffset,
+                color,
+            };
+            
+            // Filter out any highlights that are fully contained within the new one
+            setManualHighlights(prev => [...prev.filter(h => h.endOffset <= startOffset || h.startOffset >= endOffset), newHighlight]);
         }
     }
     
-    if (startCharOffset === -1 && range.startContainer.nodeType === Node.TEXT_NODE && container.contains(range.startContainer)) {
-      // Fallback for selection starting in a text node not inside a word span (e.g. whitespace)
-      const precedingSpans = allSpans.filter(s => 
-          (s.compareDocumentPosition(range.startContainer) & Node.DOCUMENT_POSITION_FOLLOWING)
-      );
-      const lastPrecedingSpan = precedingSpans[precedingSpans.length - 1];
-      if (lastPrecedingSpan) {
-        startCharOffset = parseInt(lastPrecedingSpan.getAttribute('data-end')!, 10) + range.startOffset;
-      } else if (allSpans.length > 0) {
-        startCharOffset = range.startOffset;
-      }
-    }
-
-
-    let endCharOffset = -1;
-    const endNode = range.endContainer;
-    for(const span of allSpans) {
-        if(span.contains(endNode)){
-            const spanStart = parseInt(span.getAttribute('data-start')!, 10);
-            
-            let offsetWithinSpan = 0;
-            const treeWalker = document.createTreeWalker(span, Node.TEXT_NODE);
-            while (treeWalker.nextNode()) {
-                if (treeWalker.currentNode === endNode) {
-                    offsetWithinSpan += range.endOffset;
-                    break;
-                }
-                offsetWithinSpan += treeWalker.currentNode.textContent?.length || 0;
-            }
-            
-            endCharOffset = spanStart + offsetWithinSpan;
-            break;
-        }
-    }
-
-     if (endCharOffset === -1 && range.endContainer.nodeType === Node.TEXT_NODE && container.contains(range.endContainer)) {
-      const precedingSpans = allSpans.filter(s => 
-          (s.compareDocumentPosition(range.endContainer) & Node.DOCUMENT_POSITION_FOLLOWING)
-      );
-      const lastPrecedingSpan = precedingSpans[precedingSpans.length - 1];
-       if (lastPrecedingSpan) {
-        endCharOffset = parseInt(lastPrecedingSpan.getAttribute('data-end')!, 10) + range.endOffset;
-       } else if (allSpans.length > 0) {
-         endCharOffset = range.endOffset
-       }
-    }
-
-
-    if (startCharOffset !== -1 && endCharOffset !== -1 && startCharOffset < endCharOffset) {
-        const text = currentBook.content.substring(startCharOffset, endCharOffset);
-        
-        const newHighlight: ManualHighlight = {
-            id: `highlight-${Date.now()}`,
-            text: text,
-            startOffset: startCharOffset,
-            endOffset: endCharOffset,
-            color,
-        };
-        
-        setManualHighlights(prev => [...prev.filter(h => h.endOffset <= startCharOffset || h.startOffset >= endCharOffset), newHighlight]);
-    }
-    
+    // Cleanup selection
     currentSelection.removeAllRanges();
     setCurrentSelection(null);
     setSelectedText('');
@@ -509,5 +451,3 @@ export function useReader() {
   }
   return context;
 }
-
-    
