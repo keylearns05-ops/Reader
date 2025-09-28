@@ -191,9 +191,13 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
             const book = new EpubBook(arrayBuffer as ArrayBuffer);
             await book.ready;
             const metadata = await book.loaded.metadata;
-            
-            // This is a more robust way to get all text content
-            const fullContent = await book.text();
+
+            const sectionPromises = book.spine.items.map(item => 
+                item.load().then(doc => doc?.body?.textContent || '')
+            );
+
+            const sections = await Promise.all(sectionPromises);
+            const fullContent = sections.join('\n\n');
 
             if (!fullContent) {
               throw new Error("EPUB content could not be extracted.");
@@ -294,41 +298,40 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
     const container = document.getElementById('reader-view-content');
     if (!container) return;
 
-    const getSpanOffset = (node: Node | null): number | null => {
-        while (node && node !== container) {
+    // Find the first and last words in the selection
+    const allSelectedNodes = range.cloneContents().querySelectorAll('[data-start]');
+    if (allSelectedNodes.length === 0) { // Selection might be within a single text node
+        let node = range.startContainer;
+        while(node && node !== container) {
             if (node.nodeType === Node.ELEMENT_NODE && (node as HTMLElement).dataset.start) {
-                return parseInt((node as HTMLElement).dataset.start!, 10);
+                allSelectedNodes.length = 1; // Fakes an array-like object
+                (allSelectedNodes as any)[0] = node;
+                break;
             }
-            node = node.parentNode;
+            node = node.parentNode!;
         }
-        return null;
-    };
-
-    const startOffset = getSpanOffset(range.startContainer);
-    const endOffsetNode = range.endContainer.nodeType === Node.TEXT_NODE
-        ? range.endContainer.parentNode
-        : range.endContainer;
-    
-    let endOffset : number | null;
-    const endSpan = (endOffsetNode as HTMLElement).closest('[data-end]');
-    if (endSpan) {
-        endOffset = parseInt((endSpan as HTMLElement).dataset.end!, 10);
-    } else {
-        endOffset = getSpanOffset(range.endContainer);
     }
+    
+    if (allSelectedNodes.length > 0) {
+      const firstNode = allSelectedNodes[0] as HTMLElement;
+      const lastNode = allSelectedNodes[allSelectedNodes.length - 1] as HTMLElement;
+      
+      const startOffset = parseInt(firstNode.dataset.start!, 10);
+      const endOffset = parseInt(lastNode.dataset.end!, 10);
 
-    if (startOffset !== null && endOffset !== null && startOffset < endOffset) {
-        const text = currentBook.content.substring(startOffset, endOffset);
-  
-        const newHighlight: ManualHighlight = {
-          id: `highlight-${Date.now()}`,
-          text: text,
-          startOffset: startOffset,
-          endOffset: endOffset,
-          color,
-        };
-        
-        setManualHighlights(prev => [...prev, newHighlight].sort((a, b) => a.startOffset - b.startOffset));
+      if (!isNaN(startOffset) && !isNaN(endOffset) && startOffset < endOffset) {
+          const text = currentBook.content.substring(startOffset, endOffset);
+    
+          const newHighlight: ManualHighlight = {
+            id: `highlight-${Date.now()}`,
+            text: text,
+            startOffset: startOffset,
+            endOffset: endOffset,
+            color,
+          };
+          
+          setManualHighlights(prev => [...prev, newHighlight].sort((a, b) => a.startOffset - b.startOffset));
+      }
     }
   
     currentSelection.removeAllRanges();
