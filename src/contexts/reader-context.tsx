@@ -49,8 +49,8 @@ const ReaderContext = createContext<ReaderContextType | null>(null);
 
 export function ReaderProvider({ children }: { children: React.ReactNode }) {
   const { toast } = useToast();
-  const [books, setBooks] = useState<Book[]>([]);
-  const [currentBookId, setCurrentBookId] = useState<string | null>(null);
+  const [books, setBooks] = useState<Book[]>(mockBooks);
+  const [currentBookId, setCurrentBookId] = useState<string | null>(mockBooks[0]?.id ?? null);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
@@ -109,9 +109,6 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
   }, [currentBook]);
 
   useEffect(() => {
-    setBooks(mockBooks);
-    setCurrentBookId(mockBooks[0].id);
-
     const loadVoices = () => {
       const voices = window.speechSynthesis.getVoices();
       if (voices.length > 0) {
@@ -122,13 +119,17 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
     };
 
     if (typeof window !== 'undefined' && window.speechSynthesis) {
-        loadVoices();
+        // onvoiceschanged is deprecated but necessary for some browsers
         window.speechSynthesis.onvoiceschanged = loadVoices;
+        // The 'voiceschanged' event is the standard way
+        window.speechSynthesis.addEventListener('voiceschanged', loadVoices);
+        loadVoices(); // Initial call in case voices are already loaded
     }
 
     return () => {
       if (typeof window !== 'undefined' && window.speechSynthesis) {
         window.speechSynthesis.onvoiceschanged = null;
+        window.speechSynthesis.removeEventListener('voiceschanged', loadVoices);
         window.speechSynthesis.cancel();
       }
     }
@@ -494,5 +495,3 @@ export function useReader() {
   }
   return context;
 }
-
-    
