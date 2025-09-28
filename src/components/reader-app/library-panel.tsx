@@ -5,11 +5,16 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { BookOpen, FileUp } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import React, { useRef } from 'react';
+import React, { useRef, useState, useEffect } from 'react';
 
 export function LibraryPanel() {
   const { books, currentBook, selectBook, importBook } = useReader();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [isClient, setIsClient] = useState(false);
+
+  useEffect(() => {
+    setIsClient(true);
+  }, []);
 
   const handleFileImportClick = () => {
     fileInputRef.current?.click();
@@ -34,7 +39,7 @@ export function LibraryPanel() {
       </CardHeader>
       <CardContent className="flex-grow overflow-y-auto p-2">
         <div className="space-y-2">
-          {books.map((book) => (
+          {isClient && books.map((book) => (
             <Button
               key={book.id}
               variant={currentBook?.id === book.id ? 'secondary' : 'ghost'}
