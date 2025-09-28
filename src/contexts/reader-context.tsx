@@ -50,6 +50,7 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
   const { toast } = useToast();
   const [books, setBooks] = useState<Book[]>(mockBooks);
   const [currentBookId, setCurrentBookId] = useState<string | null>(null);
+  const [isClient, setIsClient] = useState(false);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
@@ -105,34 +106,37 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
   }, [currentBook]);
 
   useEffect(() => {
-    if (mockBooks.length > 0 && currentBookId === null) {
-      setCurrentBookId(mockBooks[0].id);
-    }
-  }, [mockBooks, currentBookId]);
+    setIsClient(true);
+  }, []);
 
   useEffect(() => {
-    const loadVoices = () => {
-      const voices = window.speechSynthesis.getVoices();
-      if (voices.length > 0) {
-        setAvailableVoices(voices);
-        const defaultVoice = voices.find(v => v.lang.startsWith('en')) || voices[0];
-        setSelectedVoice(defaultVoice);
+    if (isClient) {
+      if (mockBooks.length > 0 && currentBookId === null) {
+        setCurrentBookId(mockBooks[0].id);
       }
-    };
-    
-    // Check if speechSynthesis is available before using it.
-    if (typeof window !== 'undefined' && window.speechSynthesis) {
-        loadVoices();
-        window.speechSynthesis.onvoiceschanged = loadVoices;
-    }
 
-    return () => {
-      if (typeof window !== 'undefined' && window.speechSynthesis) {
-        window.speechSynthesis.onvoiceschanged = null;
-        window.speechSynthesis.cancel();
+      const loadVoices = () => {
+        const voices = window.speechSynthesis.getVoices();
+        if (voices.length > 0) {
+          setAvailableVoices(voices);
+          const defaultVoice = voices.find(v => v.lang.startsWith('en')) || voices[0];
+          setSelectedVoice(defaultVoice);
+        }
+      };
+      
+      if (window.speechSynthesis) {
+          loadVoices();
+          window.speechSynthesis.onvoiceschanged = loadVoices;
+      }
+
+      return () => {
+        if (window.speechSynthesis) {
+          window.speechSynthesis.onvoiceschanged = null;
+          window.speechSynthesis.cancel();
+        }
       }
     }
-  }, []);
+  }, [isClient, currentBookId]);
   
   const resetStateForNewBook = () => {
     if (typeof window !== 'undefined' && window.speechSynthesis) {
@@ -241,36 +245,23 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
     if (!currentBook || !currentSelection) return;
 
     const range = currentSelection.getRangeAt(0);
-    const container = document.getElementById('reader-view-content');
-    if (!container) return;
 
-    const content = currentBook.content;
-
-    let start = 0;
-    let end = 0;
-
-    const preSelectionRange = document.createRange();
-    preSelectionRange.selectNodeContents(container);
-    preSelectionRange.setEnd(range.startContainer, range.startOffset);
-    start = preSelectionRange.toString().length;
-    end = start + range.toString().length;
-    
-    // Adjust for newlines, which are not counted in range.toString()
-    const textBefore = content.substring(0, start);
-    const newlinesBefore = (textBefore.match(/\n/g) || []).length;
-    const selectedTextItself = content.substring(start, end);
-    const newlinesInSelected = (selectedTextItself.match(/\n/g) || []).length;
-    
-    start += newlinesBefore;
-    end = start + range.toString().length + newlinesInSelected;
-
-    // A better approach using spans if available
     const startNode = range.startContainer.parentElement?.closest('span[data-start]');
     const endNode = range.endContainer.parentElement?.closest('span[data-end]');
 
     if (startNode && endNode) {
-      const startOffset = parseInt(startNode.dataset.start || '0') + range.startOffset;
-      const endOffset = parseInt(endNode.dataset.start || '0') + range.endOffset;
+      const startOffset = parseInt(startNode.getAttribute('data-start') || '0', 10) + range.startOffset;
+      
+      // For end offset, we need to find the start of the end node and add the offset within it
+      const endNodeWordIndex = Array.from(endNode.parentElement?.children || []).indexOf(endNode);
+      let endOffset = 0;
+      if (endNodeWordIndex !== -1 && words[endNodeWordIndex]) {
+          endOffset = words[endNodeWordIndex].start + range.endOffset;
+      } else { // Fallback if word not found
+          endOffset = parseInt(endNode.getAttribute('data-start') || '0', 10) + range.endOffset;
+      }
+      
+      if (startOffset >= endOffset) return; // Invalid range
         
       const newHighlight: ManualHighlight = {
         id: `highlight-${Date.now()}`,
@@ -282,15 +273,6 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
 
       setManualHighlights(prev => [...prev, newHighlight]);
 
-    } else { // Fallback to less reliable method
-      const newHighlight: ManualHighlight = {
-        id: `highlight-${Date.now()}`,
-        text: currentBook.content.substring(start, end),
-        startOffset: start,
-        endOffset: end,
-        color,
-      };
-      setManualHighlights(prev => [...prev, newHighlight]);
     }
     
     currentSelection.removeAllRanges();
@@ -298,7 +280,7 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
     setSelectedText('');
     setPopoverOpen(false);
     setPopoverTarget(null);
-  }, [currentBook, currentSelection]);
+  }, [currentBook, currentSelection, words]);
 
   const handleSelection = useCallback((selection: Selection | null) => {
     if (selection && selection.toString().trim().length > 0) {
