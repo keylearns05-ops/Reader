@@ -44,13 +44,12 @@ export function ReaderWorkspace() {
 
   const wordSpans = useMemo(() => {
     return words.map((word, index) => {
-        let highlightColor: string | undefined;
-        // Find the highlight that this word falls into, if any
+        let highlightStyle = {};
         const applicableHighlight = manualHighlights.find(hl => 
             word.start < hl.endOffset && word.end > hl.startOffset
         );
         if (applicableHighlight) {
-            highlightColor = applicableHighlight.color;
+            highlightStyle = { backgroundColor: `${applicableHighlight.color}40` }; // Add opacity
         }
 
         return (
@@ -60,9 +59,9 @@ export function ReaderWorkspace() {
                 data-end={word.end}
                 className={cn(
                     'transition-colors duration-200',
-                    index === currentWordIndex ? 'bg-primary/30 rounded' : '',
-                    highlightColor && `bg-${highlightColor}-300/40`
+                    index === currentWordIndex ? 'bg-primary/30 rounded' : ''
                 )}
+                style={applicableHighlight ? { backgroundColor: `hsla(var(--accent-hsl), 0.4)` } : {}}
             >
                 {word.text}
             </span>
@@ -109,8 +108,9 @@ export function ReaderWorkspace() {
                 size="icon"
                 variant="ghost"
                 className={cn(
-                  `bg-${color}-300/50 hover:bg-${color}-400/50 w-7 h-7 rounded-full`
+                  `hover:bg-${color}-400/50 w-7 h-7 rounded-full`
                 )}
+                style={{ backgroundColor: `${color}80`}}
                 onClick={() => addManualHighlight(color)}
               />
             ))}

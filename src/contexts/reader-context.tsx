@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
-import ePub from 'epubjs';
+import ePub, { Book as EpubBook, Rendition } from 'epubjs';
 import type { Book, ManualHighlight, Word, Definition } from '@/types';
 import { mockBooks } from '@/lib/mock-data';
 import { useToast } from "@/hooks/use-toast";
@@ -12,6 +12,7 @@ type ReaderContextType = {
   currentBook: Book | null;
   selectBook: (bookId: string) => void;
   importBook: (file: File) => void;
+  isClient: boolean;
   // TTS State
   isPlaying: boolean;
   isPaused: boolean;
@@ -43,7 +44,6 @@ type ReaderContextType = {
   setPopoverOpen: React.Dispatch<React.SetStateAction<boolean>>;
   popoverTarget: DOMRect | null;
   isSingleWordSelected: boolean;
-  isClient: boolean;
 };
 
 const ReaderContext = createContext<ReaderContextType | null>(null);
@@ -106,7 +106,6 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
     }
     return result;
   }, [currentBook]);
-
 
   useEffect(() => {
     setIsClient(true);
@@ -189,45 +188,33 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
         const arrayBuffer = e.target?.result;
         if (arrayBuffer) {
           try {
-            const book = ePub(arrayBuffer as ArrayBuffer);
-            const metadata = await book.loaded.metadata;
-            
-            // Generate locations and then get the full text content
+            const book = new EpubBook(arrayBuffer as ArrayBuffer);
             await book.ready;
-            const locations = await book.locations.generate(10000); // Generate locations to process content
-            const all_text: string[] = [];
-            
-            for (const location of locations) {
-                const item = book.spine.get(location.start.cfi);
-                if (item) {
-                    const doc = await item.load();
-                    if(doc.body) {
-                        all_text.push(doc.body.innerText || doc.body.textContent || "");
-                    }
-                }
-            }
-            
-            let fullContent = '';
-            // A more robust way to get all content if the above fails
-            const allSections = await Promise.all(book.spine.items.map(async (item) => {
-              const section = await item.load();
-              const body = section.querySelector('body');
-              return body?.textContent || '';
-            }));
 
-            fullContent = allSections.join('\n\n').trim();
+            const metadata = await book.loaded.metadata;
+            const rendition = book.renderTo(document.createElement('div'));
+            await rendition.display();
+
+            const allSections = await Promise.all(
+              book.spine.items.map(async (item) => {
+                const doc = await item.load();
+                const body = doc.querySelector('body');
+                if (body) {
+                  let content = '';
+                  // Extract from common block elements to preserve paragraph breaks
+                  body.querySelectorAll('p, h1, h2, h3, h4, h5, h6').forEach(el => {
+                    content += el.textContent + '\n\n';
+                  });
+                  return content.trim();
+                }
+                return '';
+              })
+            );
+            
+            const fullContent = allSections.join('\n\n').trim();
 
             if (!fullContent) {
-              // Fallback for very simple EPUBS
-               const bookText = await book.loaded.spine.each(async (section: any) => {
-                  const loadedSection = await section.load();
-                  const body = loadedSection.querySelector('body');
-                  if (body) {
-                    return body.textContent;
-                  }
-                  return '';
-               });
-               fullContent = bookText.join('\n\n');
+              throw new Error("EPUB content could not be extracted.");
             }
             
             const newBook: Book = {
@@ -340,10 +327,8 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
     const endSpan = findWordSpan(range.endContainer);
   
     if (startSpan && endSpan) {
-      const startOffset = parseInt(startSpan.getAttribute('data-start')!) + (range.startContainer.nodeType === Node.TEXT_NODE ? range.startOffset : 0);
-      
-      // For end offset, we take the end of the span, not a partial offset.
-      const endOffset = parseInt(endSpan.getAttribute('data-end')!);
+      const startOffset = parseInt(startSpan.getAttribute('data-start') || '0', 10);
+      const endOffset = parseInt(endSpan.getAttribute('data-end') || '0', 10);
   
       if (startOffset < endOffset) {
         const text = currentBook.content.substring(startOffset, endOffset);
@@ -356,15 +341,10 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
           color,
         };
         
-        // Prevent overlapping highlights by removing any that are fully contained.
-        setManualHighlights(prev => [
-            ...prev.filter(h => h.endOffset <= startOffset || h.startOffset >= endOffset),
-            newHighlight
-        ].sort((a, b) => a.startOffset - b.startOffset));
+        setManualHighlights(prev => [...prev, newHighlight].sort((a, b) => a.startOffset - b.startOffset));
       }
     }
   
-    // Cleanup selection
     currentSelection.removeAllRanges();
     setCurrentSelection(null);
     setPopoverOpen(false);
@@ -385,7 +365,6 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
       setPopoverOpen(true);
       
     } else {
-      // Hide popover if selection is cleared
       setSelectedText('');
       setCurrentSelection(null);
       setPopoverOpen(false);
@@ -416,7 +395,7 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
     try {
       const result = await defineWord({ word: selectedText });
       setDefinition(result);
-      setPopoverOpen(false); // Close popover after definition
+      setPopoverOpen(false);
     } catch (error) {
       console.error(error);
       toast({ title: 'Definition Failed', description: `Could not find a definition for "${selectedText}".`, variant: 'destructive' });
@@ -430,6 +409,7 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
     currentBook,
     selectBook,
     importBook,
+    isClient,
     isPlaying,
     isPaused,
     playbackSpeed,
@@ -456,7 +436,6 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
     setPopoverOpen,
     popoverTarget,
     isSingleWordSelected,
-    isClient,
   };
 
   return <ReaderContext.Provider value={value}>{children}</ReaderContext.Provider>;
@@ -469,5 +448,3 @@ export function useReader() {
   }
   return context;
 }
-
-    
