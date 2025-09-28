@@ -7,6 +7,28 @@ export default {
     './src/components/**/*.{js,ts,jsx,tsx,mdx}',
     './src/app/**/*.{js,ts,jsx,tsx,mdx}',
   ],
+  safelist: [
+    'bg-yellow-300',
+    'hover:bg-yellow-400',
+    'bg-yellow-100',
+    'border-yellow-200',
+    'bg-yellow-300/40',
+    'bg-pink-300',
+    'hover:bg-pink-400',
+    'bg-pink-100',
+    'border-pink-200',
+    'bg-pink-300/40',
+    'bg-green-300',
+    'hover:bg-green-400',
+    'bg-green-100',
+    'border-green-200',
+    'bg-green-300/40',
+    'bg-blue-300',
+    'hover:bg-blue-400',
+    'bg-blue-100',
+    'border-blue-200',
+    'bg-blue-300/40',
+  ],
   theme: {
     extend: {
       fontFamily: {

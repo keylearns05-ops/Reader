@@ -3,6 +3,7 @@
 import React, { useMemo } from 'react';
 import { useReader } from '@/contexts/reader-context';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { cn } from '@/lib/utils';
 
 export function ReaderWorkspace() {
   const { currentBook, words, currentWordIndex, manualHighlights, addManualHighlight } = useReader();
@@ -14,50 +15,22 @@ export function ReaderWorkspace() {
     }
   };
 
-  const contentWithHighlights = useMemo(() => {
-    if (!currentBook) return null;
-
-    let contentIndex = 0;
-    const elements: JSX.Element[] = [];
-    const allHighlights = [...manualHighlights].sort((a, b) => a.startOffset - b.startOffset);
-    
-    let highlightIndex = 0;
-
-    while (contentIndex < currentBook.content.length) {
-      const nextHighlight = allHighlights[highlightIndex];
-
-      if (nextHighlight && contentIndex >= nextHighlight.startOffset) {
-        const text = currentBook.content.substring(nextHighlight.startOffset, nextHighlight.endOffset);
-        elements.push(<span key={`hl-${highlightIndex}`} className="bg-accent/30">{text}</span>);
-        contentIndex = nextHighlight.endOffset;
-        highlightIndex++;
-      } else {
-        const nextBreak = nextHighlight ? nextHighlight.startOffset : currentBook.content.length;
-        const text = currentBook.content.substring(contentIndex, nextBreak);
-        elements.push(<span key={`text-${contentIndex}`}>{text}</span>);
-        contentIndex = nextBreak;
-      }
-    }
-    return elements;
-  }, [currentBook, manualHighlights]);
-
-
   const wordSpans = useMemo(() => {
     return words.map((word, index) => {
-        let isManuallyHighlighted = false;
+        let highlightColor: string | undefined;
         for (const hl of manualHighlights) {
             if (word.start >= hl.startOffset && word.start < hl.endOffset) {
-                isManuallyHighlighted = true;
+                highlightColor = hl.color;
                 break;
             }
         }
         return (
             <span
                 key={index}
-                className={`
-                    ${index === currentWordIndex ? 'bg-primary/30 rounded' : ''}
-                    ${isManuallyHighlighted ? 'bg-accent/40' : ''}
-                `}
+                className={cn(
+                    index === currentWordIndex ? 'bg-primary/30 rounded' : '',
+                    highlightColor && `bg-${highlightColor}-300/40`
+                )}
             >
                 {word.text}{' '}
             </span>

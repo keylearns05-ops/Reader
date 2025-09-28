@@ -29,6 +29,8 @@ type ReaderContextType = {
   words: Word[];
   manualHighlights: ManualHighlight[];
   addManualHighlight: (selection: Selection) => void;
+  highlightColor: string;
+  setHighlightColor: (color: string) => void;
 };
 
 const ReaderContext = createContext<ReaderContextType | null>(null);
@@ -46,6 +48,7 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
   
   const [currentWordIndex, setCurrentWordIndex] = useState(-1);
   const [manualHighlights, setManualHighlights] = useState<ManualHighlight[]>([]);
+  const [highlightColor, setHighlightColor] = useState('yellow');
 
   const currentBook = useMemo(() => books.find(book => book.id === currentBookId) ?? null, [books, currentBookId]);
 
@@ -161,11 +164,12 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
         text,
         startOffset,
         endOffset,
+        color: highlightColor,
     };
 
     setManualHighlights(prev => [...prev, newHighlight]);
     selection.removeAllRanges();
-  }, [currentBook]);
+  }, [currentBook, highlightColor]);
 
   const value: ReaderContextType = {
     books,
@@ -183,6 +187,8 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
     words,
     manualHighlights,
     addManualHighlight,
+    highlightColor,
+    setHighlightColor,
   };
 
   return <ReaderContext.Provider value={value}>{children}</ReaderContext.Provider>;

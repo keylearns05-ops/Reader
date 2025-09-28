@@ -11,4 +11,5 @@ export type ManualHighlight = {
   text: string;
   startOffset: number;
   endOffset: number;
+  color: string;
 };

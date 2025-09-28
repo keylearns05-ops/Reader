@@ -9,6 +9,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Slider } from '@/components/ui/slider';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Bookmark, Play, Pause, Settings } from 'lucide-react';
+import { cn } from '@/lib/utils';
+
+const HIGHLIGHT_COLORS = ['yellow', 'pink', 'green', 'blue'];
 
 function TTSControls() {
   const {
@@ -64,6 +67,29 @@ function TTSControls() {
   );
 }
 
+function HighlightColorSelector() {
+  const { highlightColor, setHighlightColor } = useReader();
+
+  return (
+    <div className="space-y-2">
+      <Label>Highlight Color</Label>
+      <div className="flex gap-2">
+        {HIGHLIGHT_COLORS.map(color => (
+          <Button
+            key={color}
+            size="icon"
+            className={cn(
+              `bg-${color}-300 hover:bg-${color}-400 w-8 h-8 rounded-full`,
+              highlightColor === color && 'ring-2 ring-primary ring-offset-2'
+            )}
+            onClick={() => setHighlightColor(color)}
+          />
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function HighlightsList() {
     const { manualHighlights } = useReader();
 
@@ -75,7 +101,7 @@ function HighlightsList() {
         <ScrollArea className="h-64">
             <div className="space-y-3">
                 {manualHighlights.map(hl => (
-                    <div key={hl.id} className="p-3 bg-accent/20 rounded-md border border-accent/30 text-sm">
+                    <div key={hl.id} className={cn("p-3 rounded-md border text-sm", `bg-${hl.color}-100 border-${hl.color}-200`)}>
                         <p className="italic">"{hl.text}"</p>
                     </div>
                 ))}
@@ -101,6 +127,7 @@ export function ToolsPanel() {
             <Bookmark className="h-5 w-5" />
             My Highlights
           </h3>
+          <HighlightColorSelector />
           <HighlightsList />
         </div>
 
