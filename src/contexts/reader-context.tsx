@@ -79,12 +79,37 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
 
   const words = useMemo(() => {
     if (!currentBook) return [];
-    const wordRegex = /[\w'-]+|[.,!?;]/g;
+    // This regex now also captures the trailing space to handle spacing correctly
+    const wordRegex = /[\w'-]+(?:[.,!?;]\s*|\s+)/g;
     let match;
     const result: Word[] = [];
+    let lastIndex = 0;
     while ((match = wordRegex.exec(currentBook.content)) !== null) {
-      result.push({ text: match[0], start: match.index });
+      // Add any non-word content (like multiple spaces or newlines) as a separate chunk
+      if (match.index > lastIndex) {
+        const text = currentBook.content.substring(lastIndex, match.index);
+        result.push({ text: text, start: lastIndex, end: match.index });
+      }
+      const text = match[0];
+      const start = match.index;
+      const end = start + text.length;
+      result.push({ text, start, end });
+      lastIndex = end;
     }
+    // Add any remaining text at the end
+    if (lastIndex < currentBook.content.length) {
+        const text = currentBook.content.substring(lastIndex);
+        result.push({text, start: lastIndex, end: currentBook.content.length});
+    }
+
+    // A simpler regex if the above is too complex.
+    // const wordRegex = /\S+\s*/g;
+    // while ((match = wordRegex.exec(currentBook.content)) !== null) {
+    //   const text = match[0];
+    //   const start = match.index;
+    //   const end = start + text.length;
+    //   result.push({ text, start, end });
+    // }
     return result;
   }, [currentBook]);
 
@@ -207,22 +232,39 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
   }, [currentBook, isPlaying, isPaused, playbackSpeed, selectedVoice, words, toast]);
 
   const addManualHighlight = useCallback((color: string) => {
-    const readerView = document.getElementById('reader-view-content');
-    if (!readerView || !currentBook || !currentSelection) return;
+    if (!currentBook || !currentSelection) return;
 
     const text = currentSelection.toString();
     if (!text) return;
 
     const range = currentSelection.getRangeAt(0);
-    const preSelectionRange = document.createRange();
-    preSelectionRange.selectNodeContents(readerView);
-    preSelectionRange.setEnd(range.startContainer, range.startOffset);
-    const startOffset = preSelectionRange.toString().length;
-    const endOffset = startOffset + text.length;
 
+    let startNode = range.startContainer;
+    let endNode = range.endContainer;
+
+    // If startContainer is a text node, get its parent element
+    if (startNode.nodeType === Node.TEXT_NODE) {
+      startNode = startNode.parentElement!;
+    }
+    // If endContainer is a text node, get its parent element
+    if (endNode.nodeType === Node.TEXT_NODE) {
+        endNode = endNode.parentElement!;
+    }
+    
+    const startSpan = (startNode as HTMLElement).closest('span[data-start]');
+    const endSpan = (endNode as HTMLElement).closest('span[data-end]');
+
+    if (!startSpan || !endSpan) return;
+
+    const startOffset = parseInt(startSpan.getAttribute('data-start')!, 10);
+    // Use the end of the text content of the end span to calculate end offset
+    const endOffset = parseInt(endSpan.getAttribute('data-end')!, 10);
+
+    if (isNaN(startOffset) || isNaN(endOffset)) return;
+    
     const newHighlight: ManualHighlight = {
         id: `highlight-${Date.now()}`,
-        text,
+        text: currentBook.content.substring(startOffset, endOffset),
         startOffset,
         endOffset,
         color: color,

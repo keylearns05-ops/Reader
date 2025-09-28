@@ -17,6 +17,7 @@ export type ManualHighlight = {
 export type Word = {
   text: string;
   start: number;
+  end: number;
 };
 
 export type Definition = {

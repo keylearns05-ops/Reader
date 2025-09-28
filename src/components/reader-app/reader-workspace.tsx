@@ -46,20 +46,21 @@ export function ReaderWorkspace() {
     return words.map((word, index) => {
         let highlightColor: string | undefined;
         for (const hl of manualHighlights) {
-            if (word.start >= hl.startOffset && word.start < hl.endOffset) {
+            if (word.start >= hl.startOffset && word.end <= hl.endOffset) {
                 highlightColor = hl.color;
-                break;
             }
         }
         return (
             <span
                 key={index}
+                data-start={word.start}
+                data-end={word.end}
                 className={cn(
                     index === currentWordIndex ? 'bg-primary/30 rounded' : '',
                     highlightColor && `bg-${highlightColor}-300/40`
                 )}
             >
-                {word.text}{' '}
+                {word.text} 
             </span>
         );
     });
