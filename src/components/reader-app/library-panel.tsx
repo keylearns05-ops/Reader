@@ -64,7 +64,7 @@ export function LibraryPanel() {
           ref={fileInputRef}
           onChange={handleFileChange}
           className="hidden"
-          accept=".txt"
+          accept=".txt,.epub,.pdf,.mobi"
         />
         <Button 
           className="w-full bg-primary hover:bg-primary/90 text-primary-foreground"
@@ -76,5 +76,3 @@ export function LibraryPanel() {
     </Card>
   );
 }
-
-    

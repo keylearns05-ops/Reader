@@ -76,7 +76,10 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
   const [popoverTarget, setPopoverTarget] = useState<DOMRect | null>(null);
 
 
-  const currentBook = useMemo(() => books.find(book => book.id === currentBookId) ?? null, [books, currentBookId]);
+  const currentBook = useMemo(() => {
+    if (!currentBookId) return null;
+    return books.find(book => book.id === currentBookId) ?? null;
+  }, [books, currentBookId]);
 
   const words = useMemo(() => {
     if (!currentBook) return [];
@@ -111,8 +114,8 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (isClient) {
-      if (mockBooks.length > 0 && currentBookId === null) {
-        setCurrentBookId(mockBooks[0].id);
+      if (books.length > 0 && !currentBookId) {
+        setCurrentBookId(books[0].id);
       }
 
       const loadVoices = () => {
@@ -136,7 +139,7 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
         }
       }
     }
-  }, [isClient, currentBookId]);
+  }, [isClient, books, currentBookId]);
   
   const resetStateForNewBook = () => {
     if (typeof window !== 'undefined' && window.speechSynthesis) {
@@ -153,36 +156,45 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
   };
 
   const selectBook = (bookId: string) => {
-    resetStateForNewBook();
-    setCurrentBookId(bookId);
+    if (currentBookId !== bookId) {
+      resetStateForNewBook();
+      setCurrentBookId(bookId);
+    }
   };
   
   const importBook = (file: File) => {
-    if (file.type !== 'text/plain') {
-        toast({ title: 'Unsupported File Type', description: 'Please import a .txt file.', variant: 'destructive' });
-        return;
-    }
+    const fileType = file.name.split('.').pop()?.toLowerCase();
 
-    const reader = new FileReader();
-    reader.onload = (e) => {
-        const content = e.target?.result as string;
-        if (content) {
-            const newBook: Book = {
-                id: `book-${Date.now()}`,
-                title: file.name.replace('.txt', ''),
-                author: 'Unknown',
-                format: 'TXT',
-                content,
-            };
-            setBooks(prev => [newBook, ...prev]);
-            selectBook(newBook.id);
-            toast({ title: 'Import Successful', description: `"${newBook.title}" has been added to your library.`});
-        }
-    };
-    reader.onerror = () => {
-        toast({ title: 'File Read Error', description: 'There was an error reading the file.', variant: 'destructive' });
-    };
-    reader.readAsText(file);
+    if (fileType === 'txt') {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            const content = e.target?.result as string;
+            if (content) {
+                const newBook: Book = {
+                    id: `book-${Date.now()}`,
+                    title: file.name.replace('.txt', ''),
+                    author: 'Unknown',
+                    format: 'TXT',
+                    content,
+                };
+                setBooks(prev => [newBook, ...prev]);
+                selectBook(newBook.id);
+                toast({ title: 'Import Successful', description: `"${newBook.title}" has been added to your library.`});
+            }
+        };
+        reader.onerror = () => {
+            toast({ title: 'File Read Error', description: 'There was an error reading the file.', variant: 'destructive' });
+        };
+        reader.readAsText(file);
+    } else if (['epub', 'pdf', 'mobi'].includes(fileType || '')) {
+        toast({
+            title: 'Format Not Yet Supported',
+            description: `Support for .${fileType} files is coming soon!`,
+            variant: 'default',
+        });
+    } else {
+        toast({ title: 'Unsupported File Type', description: 'Please import a supported file format (.txt, .epub, .pdf, .mobi).', variant: 'destructive' });
+    }
   };
 
   const handlePlayPause = useCallback(() => {
@@ -245,34 +257,64 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
     if (!currentBook || !currentSelection) return;
 
     const range = currentSelection.getRangeAt(0);
+    const container = range.commonAncestorContainer;
 
-    const startNode = range.startContainer.parentElement?.closest('span[data-start]');
-    const endNode = range.endContainer.parentElement?.closest('span[data-end]');
-
-    if (startNode && endNode) {
-      const startOffset = parseInt(startNode.getAttribute('data-start') || '0', 10) + range.startOffset;
+    // Helper to find the word span and its start index
+    const findWordInfo = (node: Node, offset: number): {start: number, end: number, content: string} | null => {
+      let currentElement = node.nodeType === Node.TEXT_NODE ? node.parentElement : node as HTMLElement;
+      const readerView = document.getElementById('reader-view-content');
       
-      // For end offset, we need to find the start of the end node and add the offset within it
-      const endNodeWordIndex = Array.from(endNode.parentElement?.children || []).indexOf(endNode);
-      let endOffset = 0;
-      if (endNodeWordIndex !== -1 && words[endNodeWordIndex]) {
-          endOffset = words[endNodeWordIndex].start + range.endOffset;
-      } else { // Fallback if word not found
-          endOffset = parseInt(endNode.getAttribute('data-start') || '0', 10) + range.endOffset;
+      while(currentElement && currentElement !== readerView) {
+        if (currentElement.hasAttribute('data-start')) {
+          const wordStart = parseInt(currentElement.getAttribute('data-start')!, 10);
+          const wordEnd = parseInt(currentElement.getAttribute('data-end')!, 10);
+          const textContent = currentElement.textContent || '';
+          
+          // This is a rough approximation. A more robust solution might need to map DOM offsets to string offsets.
+          const charOffset = Math.floor((offset / (node.textContent?.length || 1)) * textContent.length);
+
+          return { start: wordStart, end: wordEnd, content: textContent };
+        }
+        currentElement = currentElement.parentElement;
       }
-      
-      if (startOffset >= endOffset) return; // Invalid range
+      return null;
+    }
+    
+    const startWordInfo = findWordInfo(range.startContainer, range.startOffset);
+    const endWordInfo = findWordInfo(range.endContainer, range.endOffset);
+
+    if (startWordInfo && endWordInfo) {
+        // This is a simplified calculation. The most reliable way is to find the absolute character index
+        // from the start of the book's content.
         
-      const newHighlight: ManualHighlight = {
-        id: `highlight-${Date.now()}`,
-        text: currentBook.content.substring(startOffset, endOffset),
-        startOffset,
-        endOffset,
-        color,
-      };
+        // Find all word spans within the selection
+        const allSpans = Array.from(document.getElementById('reader-view-content')?.querySelectorAll('span[data-start]') || []);
+        const startIndex = allSpans.findIndex(span => span.getAttribute('data-start') === String(startWordInfo.start));
+        const endIndex = allSpans.findIndex(span => span.getAttribute('data-start') === String(endWordInfo.start));
 
-      setManualHighlights(prev => [...prev, newHighlight]);
+        if (startIndex !== -1 && endIndex !== -1) {
+            const selectedSpans = allSpans.slice(startIndex, endIndex + 1);
+            if (selectedSpans.length > 0) {
+                const firstSpan = selectedSpans[0];
+                const lastSpan = selectedSpans[selectedSpans.length - 1];
 
+                const startOffset = parseInt(firstSpan.getAttribute('data-start')!, 10);
+                const endOffset = parseInt(lastSpan.getAttribute('data-end')!, 10);
+                
+                const text = currentBook.content.substring(startOffset, endOffset);
+
+                const newHighlight: ManualHighlight = {
+                  id: `highlight-${Date.now()}`,
+                  text: text,
+                  startOffset,
+                  endOffset,
+                  color,
+                };
+                
+                // Prevent duplicate or overlapping highlights for simplicity
+                setManualHighlights(prev => [...prev.filter(h => h.endOffset <= startOffset || h.startOffset >= endOffset), newHighlight]);
+            }
+        }
     }
     
     currentSelection.removeAllRanges();
@@ -280,7 +322,7 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
     setSelectedText('');
     setPopoverOpen(false);
     setPopoverTarget(null);
-  }, [currentBook, currentSelection, words]);
+  }, [currentBook, currentSelection]);
 
   const handleSelection = useCallback((selection: Selection | null) => {
     if (selection && selection.toString().trim().length > 0) {
