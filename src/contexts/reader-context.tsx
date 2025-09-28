@@ -43,6 +43,7 @@ type ReaderContextType = {
   setPopoverOpen: React.Dispatch<React.SetStateAction<boolean>>;
   popoverTarget: DOMRect | null;
   isSingleWordSelected: boolean;
+  isClient: boolean;
 };
 
 const ReaderContext = createContext<ReaderContextType | null>(null);
@@ -462,7 +463,7 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
   }, [selectedText, toast]);
 
   const value: ReaderContextType = {
-    books: isClient ? books : [],
+    books,
     currentBook,
     selectBook,
     importBook,
@@ -492,6 +493,7 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
     setPopoverOpen,
     popoverTarget,
     isSingleWordSelected,
+    isClient,
   };
 
   return <ReaderContext.Provider value={value}>{children}</ReaderContext.Provider>;
@@ -504,5 +506,3 @@ export function useReader() {
   }
   return context;
 }
-
-    
