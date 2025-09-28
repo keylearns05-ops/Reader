@@ -50,7 +50,7 @@ const ReaderContext = createContext<ReaderContextType | null>(null);
 export function ReaderProvider({ children }: { children: React.ReactNode }) {
   const { toast } = useToast();
   const [books, setBooks] = useState<Book[]>(mockBooks);
-  const [currentBookId, setCurrentBookId] = useState<string | null>(mockBooks[0]?.id ?? null);
+  const [currentBookId, setCurrentBookId] = useState<string | null>(null);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
@@ -107,6 +107,12 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
     }
     return result;
   }, [currentBook]);
+
+  useEffect(() => {
+    if (mockBooks.length > 0 && !currentBookId) {
+      setCurrentBookId(mockBooks[0].id);
+    }
+  }, [currentBookId]);
 
   useEffect(() => {
     const loadVoices = () => {
