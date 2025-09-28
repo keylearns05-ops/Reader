@@ -203,16 +203,19 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
             const spine = await book.loaded.spine;
             
             const sectionPromises = spine.items.map(async (item) => {
-              const section = book.section(item.href);
-              const doc = await section.load();
-              const body = doc.querySelector('body');
-              if (body) {
-                body.querySelectorAll('p, h1, h2, h3, h4, h5, h6, div, blockquote').forEach(el => {
-                   el.insertAdjacentText('afterend', '\n\n');
-                });
-                return body.textContent || '';
-              }
-              return '';
+                const section = book.section(item.href);
+                const doc = await section.load();
+                const body = doc.querySelector('body');
+                if (body) {
+                  const content: string[] = [];
+                  body.querySelectorAll('p, h1, h2, h3, h4, h5, h6').forEach(el => {
+                    if (el.textContent) {
+                      content.push(el.textContent);
+                    }
+                  });
+                  return content.join('\n\n');
+                }
+                return '';
             });
 
             const fullContent = await Promise.all(sectionPromises);
@@ -222,7 +225,7 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
               title: metadata.title || file.name.replace('.epub', ''),
               author: metadata.creator || 'Unknown',
               format: 'EPUB',
-              content: fullContent.join(' ').replace(/\n{3,}/g, '\n\n').trim(), // Join sections and clean up whitespace
+              content: fullContent.join('\n\n').trim(), // Join sections and clean up whitespace
             };
 
             setBooks(prev => [newBook, ...prev]);
@@ -316,38 +319,69 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
 
     let startCharOffset = 0;
     const startNode = range.startContainer;
+    let foundStart = false;
     for(const span of allSpans) {
-      if(span.contains(startNode)){
-        const spanStart = parseInt(span.getAttribute('data-start')!, 10);
-        let spanTextContent = '';
-        // iterate through child nodes to get text content to calculate offset
-        for(const childNode of span.childNodes){
-            if(childNode === startNode){
-                break;
+        if(span.contains(startNode)){
+            const spanStart = parseInt(span.getAttribute('data-start')!, 10);
+            
+            let offsetWithinSpan = 0;
+            const treeWalker = document.createTreeWalker(span, Node.TEXT_NODE);
+            while (treeWalker.nextNode()) {
+                if (treeWalker.currentNode === startNode) {
+                    offsetWithinSpan += range.startOffset;
+                    break;
+                }
+                offsetWithinSpan += treeWalker.currentNode.textContent?.length || 0;
             }
-            spanTextContent += childNode.textContent || '';
+            
+            startCharOffset = spanStart + offsetWithinSpan;
+            foundStart = true;
+            break;
         }
-        startCharOffset = spanStart + spanTextContent.length + range.startOffset;
-        break;
+    }
+    if (!foundStart && range.startContainer.nodeType === Node.TEXT_NODE && container.contains(range.startContainer)) {
+      // Fallback for selection starting in a text node not inside a word span (e.g. whitespace)
+      const precedingSpans = allSpans.filter(s => 
+          (s.compareDocumentPosition(range.startContainer) & Node.DOCUMENT_POSITION_FOLLOWING)
+      );
+      const lastPrecedingSpan = precedingSpans[precedingSpans.length -1];
+      if(lastPrecedingSpan) {
+        startCharOffset = parseInt(lastPrecedingSpan.getAttribute('data-end')!, 10) + range.startOffset;
       }
     }
 
     let endCharOffset = 0;
     const endNode = range.endContainer;
+    let foundEnd = false;
     for(const span of allSpans) {
-      if(span.contains(endNode)){
-        const spanStart = parseInt(span.getAttribute('data-start')!, 10);
-        let spanTextContent = '';
-        for(const childNode of span.childNodes){
-            if(childNode === endNode){
-                break;
+        if(span.contains(endNode)){
+            const spanStart = parseInt(span.getAttribute('data-start')!, 10);
+            
+            let offsetWithinSpan = 0;
+            const treeWalker = document.createTreeWalker(span, Node.TEXT_NODE);
+            while (treeWalker.nextNode()) {
+                if (treeWalker.currentNode === endNode) {
+                    offsetWithinSpan += range.endOffset;
+                    break;
+                }
+                offsetWithinSpan += treeWalker.currentNode.textContent?.length || 0;
             }
-            spanTextContent += childNode.textContent || '';
+            
+            endCharOffset = spanStart + offsetWithinSpan;
+            foundEnd = true;
+            break;
         }
-        endCharOffset = spanStart + spanTextContent.length + range.endOffset;
-        break;
+    }
+     if (!foundEnd && range.endContainer.nodeType === Node.TEXT_NODE && container.contains(range.endContainer)) {
+      const precedingSpans = allSpans.filter(s => 
+          (s.compareDocumentPosition(range.endContainer) & Node.DOCUMENT_POSITION_FOLLOWING)
+      );
+      const lastPrecedingSpan = precedingSpans[precedingSpans.length -1];
+      if(lastPrecedingSpan) {
+        endCharOffset = parseInt(lastPrecedingSpan.getAttribute('data-end')!, 10) + range.endOffset;
       }
     }
+
 
     if (startCharOffset < endCharOffset) {
         const text = currentBook.content.substring(startCharOffset, endCharOffset);
