@@ -204,6 +204,36 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
     }
   }, [currentBook, isPlaying, isPaused, playbackSpeed, selectedVoice, words, toast]);
 
+  const addManualHighlight = useCallback(() => {
+    const readerView = document.getElementById('reader-view-content');
+    if (!readerView || !currentBook || !currentSelection) return;
+
+    const text = currentSelection.toString();
+    if (!text) return;
+
+    const range = currentSelection.getRangeAt(0);
+    const preSelectionRange = document.createRange();
+    preSelectionRange.selectNodeContents(readerView);
+    preSelectionRange.setEnd(range.startContainer, range.startOffset);
+    const startOffset = preSelectionRange.toString().length;
+    const endOffset = startOffset + text.length;
+
+    const newHighlight: ManualHighlight = {
+        id: `highlight-${Date.now()}`,
+        text,
+        startOffset,
+        endOffset,
+        color: highlightColor,
+    };
+
+    setManualHighlights(prev => [...prev, newHighlight]);
+    currentSelection.removeAllRanges();
+    setCurrentSelection(null);
+    setSelectedText('');
+    setPopoverOpen(false);
+    setPopoverTarget(null);
+  }, [currentBook, highlightColor, currentSelection]);
+
   const handleSelection = useCallback((selection: Selection | null) => {
     if (selection) {
       const text = selection.toString().trim();
@@ -229,34 +259,7 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
       setPopoverOpen(false);
       setPopoverTarget(null);
     }
-  }, []);
-
-  const addManualHighlight = useCallback(() => {
-    const readerView = document.getElementById('reader-view-content');
-    if (!readerView || !currentBook || !currentSelection) return;
-
-    const text = currentSelection.toString();
-    if (!text) return;
-
-    const range = currentSelection.getRangeAt(0);
-    const preSelectionRange = document.createRange();
-    preSelectionRange.selectNodeContents(readerView);
-    preSelectionRange.setEnd(range.startContainer, range.startOffset);
-    const startOffset = preSelectionRange.toString().length;
-    const endOffset = startOffset + text.length;
-
-    const newHighlight: ManualHighlight = {
-        id: `highlight-${Date.now()}`,
-        text,
-        startOffset,
-        endOffset,
-        color: highlightColor,
-    };
-
-    setManualHighlights(prev => [...prev, newHighlight]);
-    currentSelection.removeAllRanges();
-    handleSelection(null); // Clear selection state
-  }, [currentBook, highlightColor, currentSelection]);
+  }, [addManualHighlight]);
 
   const getSummary = useCallback(async () => {
     if (!currentBook) return;
@@ -331,5 +334,3 @@ export function useReader() {
   }
   return context;
 }
-
-    
